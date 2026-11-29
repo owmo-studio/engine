@@ -1,7 +1,7 @@
-function debounce<T extends (...args: any[]) => void>(func: T, wait: number): T {
+function debounce<T extends (...args: any[]) => void>(func: T, wait: number): T & {cancel: () => void} {
     let timeout: NodeJS.Timeout | null = null;
 
-    return function (this: any, ...args: Parameters<T>) {
+    const debounced = function (this: any, ...args: Parameters<T>) {
         const later = () => {
             timeout = null;
             func.apply(this, args);
@@ -13,6 +13,13 @@ function debounce<T extends (...args: any[]) => void>(func: T, wait: number): T 
 
         timeout = setTimeout(later, wait);
     } as T;
+
+    return Object.assign(debounced, {
+        cancel() {
+            if (timeout !== null) clearTimeout(timeout);
+            timeout = null;
+        },
+    });
 }
 
 function deepEqual(obj1: any, obj2: any): boolean {

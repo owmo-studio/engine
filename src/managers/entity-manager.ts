@@ -1,12 +1,14 @@
 import {Entity, Resolution, FrameData} from '../core/engine.interface';
 
 export class EntityManager {
-    constructor() {}
+    constructor(private readonly canProcess: () => boolean = () => true) {}
+
+    private destroyed = false;
 
     private entities: Array<Entity> = [];
 
     register(entity: Entity): boolean {
-        if (this.entities.includes(entity)) {
+        if (this.destroyed || this.entities.includes(entity)) {
             return false;
         }
 
@@ -27,52 +29,66 @@ export class EntityManager {
         return false;
     }
 
-    start() {
+    private *activeEntities() {
         for (const entity of this.entities) {
-            if (!entity.isActive) continue;
+            if (!this.canProcess()) return;
+            if (entity.isActive) yield entity;
+        }
+    }
+
+    start() {
+        for (const entity of this.activeEntities()) {
             entity.start?.();
         }
     }
 
     resize(resolution: Resolution) {
-        for (const entity of this.entities) {
-            if (!entity.isActive) continue;
+        for (const entity of this.activeEntities()) {
             entity.resize?.(resolution);
         }
     }
 
     update(frameData: FrameData) {
-        for (const entity of this.entities) {
-            if (!entity.isActive) continue;
+        for (const entity of this.activeEntities()) {
             entity.update?.(frameData);
         }
     }
 
     lateUpdate(frameData: FrameData) {
-        for (const entity of this.entities) {
-            if (!entity.isActive) continue;
+        for (const entity of this.activeEntities()) {
             entity.lateUpdate?.(frameData);
         }
     }
 
     execute(frameData: FrameData) {
-        for (const entity of this.entities) {
-            if (!entity.isActive) continue;
+        for (const entity of this.activeEntities()) {
             entity.execute?.(frameData);
         }
     }
 
     finish() {
-        for (const entity of this.entities) {
-            if (!entity.isActive) continue;
+        for (const entity of this.activeEntities()) {
             entity.finish?.();
         }
     }
 
     destroy() {
-        for (let i = this.entities.length - 1; i >= 0; i--) {
-            this.entities[i].isActive = false;
-            this.entities[i].destroy?.();
+        this.destroyed = true;
+        const entities = this.entities.splice(0).reverse();
+        const errors: unknown[] = [];
+        for (const entity of entities) {
+            try {
+                entity.isActive = false;
+            } catch (error) {
+                errors.push(error);
+            }
+            try {
+                entity.destroy?.();
+            } catch (error) {
+                errors.push(error);
+            }
         }
+        if (errors.length === 1) throw errors[0];
+        if (errors.length > 1) throw new AggregateError(errors, 'Entity destruction failed', {cause: errors[0]});
     }
 }

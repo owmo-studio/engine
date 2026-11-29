@@ -10,6 +10,9 @@ import * as ERR from './engine.errors';
 import {calculateFPS} from '../helpers/fps';
 import {logFrameFPS, logRenderTime, logSampleProgress} from '../helpers/logging';
 
+type Phase = 'new' | 'ready' | 'starting' | 'waiting' | 'drawing' | 'exporting' | 'destroyed';
+type Outcome = 'done' | 'cancelled' | 'error';
+
 class Engine {
     constructor() {}
 
@@ -47,37 +50,53 @@ class Engine {
         fps: 0,
     };
 
-    private isActive: boolean = false;
-    private isDestroyed: boolean = false;
-    private needsResize: boolean = false;
-    private isInitialized: boolean = false;
-    private doShutdown: boolean = false;
+    private phase: Phase = 'new';
+    private requested?: 'done' | 'cancelled';
+    private frameRequest?: number;
+    private hasCompletedFrame = false;
+    private needsResize = false;
+    private style?: HTMLStyleElement;
+    private handleResize?: (() => void) & {cancel(): void};
+    private completion?: {resolve(): void; reject(error: unknown): void};
 
-    private handleResize!: () => void;
-
-    private setNeedsResize = () => {
-        this.needsResize = true;
-    };
+    private canProcess = () => this.requested !== 'cancelled';
 
     async init(params?: Configuration) {
-        if (this.isInitialized) throw new Error(ERR.IS_INITIALIZED);
+        if (this.phase === 'destroyed') throw new Error(ERR.IS_DESTROYED);
+        if (this.phase !== 'new') throw new Error(ERR.IS_INITIALIZED);
+        try {
+            this.initialize(params);
+            this.phase = 'ready';
+        } catch (error) {
+            this.finalize('error', [error]);
+        }
+    }
 
+    private initialize(params?: Configuration) {
         this.#config = new ConfigManager(params ?? {});
 
+        const {renderMethod, framerate, frame} = this.#config;
+        if (renderMethod === 'offline') {
+            if (!Number.isInteger(frame)) throw Error(ERR.MUST_BE_INT.replace('%s', 'frame'));
+            if (!Number.isInteger(framerate)) throw Error(ERR.MUST_BE_INT.replace('%s', 'framerate'));
+        }
+
         this.clock = new Clock();
+        if (renderMethod === 'offline') this.clock.setInitialElapsedTime((1000 / framerate) * frame);
         this.timer = new Clock();
-        this.inputsHandler = new InputsHandler({target: window});
-        this.entityManager = new EntityManager();
+        this.inputsHandler = new InputsHandler({target: window}, this.canProcess);
+        this.entityManager = new EntityManager(this.canProcess);
 
-        const CSS = document.createElement('style');
-        CSS.innerHTML = `*{margin:0;padding:0;overflow:clip;background:#000;height:100%;}body{display:flex;justify-content:center;align-items:center;}${this.#config.css ?? ''}`;
-        document.body.appendChild(CSS);
+        this.style = document.createElement('style');
+        this.style.innerHTML = `*{margin:0;padding:0;overflow:clip;background:#000;height:100%;}body{display:flex;justify-content:center;align-items:center;}${this.#config.css ?? ''}`;
+        document.body.appendChild(this.style);
 
-        this.handleResize = Utils.debounce(this.setNeedsResize.bind(this), this.#config.debounceResizeMs);
+        this.handleResize = Utils.debounce(() => {
+            this.needsResize = true;
+        }, this.#config.debounceResizeMs);
         window.addEventListener('resize', this.handleResize);
 
         this.#canvas = this.#config.canvas;
-        document.body.appendChild(this.#canvas);
 
         this.#resolution = {
             width: this.#config.width,
@@ -86,80 +105,106 @@ class Engine {
             aspectRatio: this.#config.aspectRatio,
         };
 
-        if (this.#config.renderMethod === 'offline') {
-            const {framerate, frame} = this.#config;
-
-            if (!Number.isInteger(frame)) throw Error(ERR.MUST_BE_INT.replace('%s', 'frame'));
-            if (!Number.isInteger(framerate)) throw Error(ERR.MUST_BE_INT.replace('%s', 'framerate'));
-
-            const msPerFrame = 1000 / framerate;
-            const elapsedMs = msPerFrame * frame;
-            this.clock.setInitialElapsedTime(elapsedMs);
-        }
-
         this.resize();
-
-        this.isInitialized = true;
+        document.body.appendChild(this.#canvas);
     }
 
     export: () => Promise<void> = async () => {};
 
-    private resolve: () => void = () => {};
-
     async run() {
-        if (!this.isInitialized) throw new Error(ERR.NOT_INITIALIZED);
-        if (this.isDestroyed) throw new Error(ERR.IS_DESTROYED);
-        if (this.isActive) throw new Error(ERR.IS_RUNNING);
-        return new Promise<void>(resolve => {
-            this.resolve = resolve;
-            this.start();
+        if (this.phase === 'new') throw new Error(ERR.NOT_INITIALIZED);
+        if (this.phase === 'destroyed') throw new Error(ERR.IS_DESTROYED);
+        if (this.phase !== 'ready') throw new Error(ERR.IS_RUNNING);
+        return new Promise<void>((resolve, reject) => {
+            this.completion = {resolve, reject};
+            this.phase = 'starting';
+            try {
+                this.needsResize = true;
+                this.entityManager.start();
+                if (this.canProcess()) {
+                    if (this.#config.renderMethod === 'realtime') this.clock.start();
+                    this.timer.start();
+                }
+                this.advance();
+            } catch (error) {
+                this.finalize('error', [error]);
+            }
         });
     }
 
+    /** Cancel queued work. A callback already on the stack can return before teardown. */
     shutdown() {
-        this.isActive = false;
-        this.doShutdown = true;
+        switch (this.phase) {
+            case 'starting':
+            case 'drawing':
+                this.requested = 'cancelled';
+                break;
+            case 'ready':
+            case 'waiting':
+                this.finalize('cancelled');
+                break;
+        }
     }
 
-    private start() {
-        this.isActive = true;
-        this.needsResize = true;
-        this.entityManager.start();
-        if (this.#config.renderMethod === 'realtime') this.clock.start();
-        this.timer.start();
-        window.requestAnimationFrame(() => {
-            this.tick();
-        });
+    /** Finish the current frame, or export the last completed frame when waiting between frames. Await run() for the result. */
+    finishAndExport() {
+        if (this.phase !== 'starting' && this.phase !== 'drawing' && this.phase !== 'waiting') return;
+        if (!this.canProcess()) return;
+        this.requested = 'done';
+        if (this.phase === 'waiting' && this.hasCompletedFrame) void this.exportFrame();
     }
 
-    private async tick() {
-        this.clock.tick();
-        this.timer.tick();
+    private advance() {
+        if (this.requested === 'cancelled') {
+            this.finalize('cancelled');
+        } else if (this.requested === 'done' && this.hasCompletedFrame) {
+            void this.exportFrame();
+        } else {
+            this.phase = 'waiting';
+            this.frameRequest = window.requestAnimationFrame(this.tick);
+        }
+    }
 
-        this.update();
-        this.lateUpdate();
-        this.execute();
-        this.finish();
+    private tick = () => {
+        if (this.phase !== 'waiting') return;
+        this.frameRequest = undefined;
+        this.phase = 'drawing';
+        try {
+            this.clock.tick();
+            this.timer.tick();
+            if (this.needsResize) this.resize();
+            if (this.canProcess()) this.update();
+            if (this.canProcess()) this.lateUpdate();
+            if (this.canProcess()) this.entityManager.execute(this.frameData);
+            if (this.canProcess()) this.entityManager.finish();
+            this.hasCompletedFrame = this.canProcess();
+            this.advance();
+        } catch (error) {
+            this.finalize('error', [error]);
+        }
+    };
 
-        if (this.isActive) {
-            window.requestAnimationFrame(() => {
-                this.tick();
-            });
+    private cancelFrame() {
+        if (this.frameRequest !== undefined) {
+            window.cancelAnimationFrame(this.frameRequest);
+            this.frameRequest = undefined;
+        }
+    }
+
+    private async exportFrame() {
+        this.phase = 'exporting';
+        try {
+            this.cancelFrame();
+            await this.export();
+            if (this.#config.logRenderInfo) {
+                this.timer.tick();
+                logRenderTime('Render > Total Time: ', this.timer.elapsed);
+            }
+        } catch (error) {
+            this.finalize('error', [error]);
             return;
         }
-
-        await this.export();
-        window.parent.postMessage({type: 'status', data: 'done'}, '*');
-
-        if (this.#config.logRenderInfo) {
-            this.timer.tick();
-            logRenderTime('Render > Total Time: ', this.timer.elapsed);
-        }
-
-        if (this.doShutdown) {
-            this.resolve();
-            this.destroy();
-        }
+        this.finalize('done');
     }
 
     private resize() {
@@ -234,8 +279,6 @@ class Engine {
     }
 
     private update() {
-        if (this.needsResize) this.resize();
-
         this.frameData = {
             ...this.frameData,
             deltaTime: this.clock.delta,
@@ -261,12 +304,12 @@ class Engine {
             }
 
             if (this.frameData.sample >= this.#config.samples) {
-                this.shutdown();
+                this.finishAndExport();
             }
         }
 
         this.inputsHandler.update();
-        this.entityManager.update(this.frameData);
+        if (this.canProcess()) this.entityManager.update(this.frameData);
     }
 
     private lateUpdate() {
@@ -274,23 +317,51 @@ class Engine {
         this.entityManager.lateUpdate(this.frameData);
     }
 
-    private execute() {
-        this.entityManager.execute(this.frameData);
-    }
+    private finalize(outcome: Outcome, errors: unknown[] = []) {
+        if (this.phase === 'destroyed') return;
+        const initialized = this.phase !== 'new';
+        this.phase = 'destroyed';
+        const completion = this.completion;
+        this.completion = undefined;
 
-    private finish() {
-        this.entityManager.finish();
-    }
+        const cleanup = [
+            () => this.cancelFrame(),
+            () => this.handleResize?.cancel(),
+            () => {
+                if (this.handleResize) window.removeEventListener('resize', this.handleResize);
+            },
+            () => this.entityManager?.destroy(),
+            () => this.inputsHandler?.destroy(),
+            () => this.clock?.destroy(),
+            () => this.timer?.destroy(),
+            () => {
+                if (initialized && !this.#config.keepCanvasOnDestroy) this.#canvas.remove();
+            },
+            () => this.style?.remove(),
+        ];
+        for (const release of cleanup) {
+            try {
+                release();
+            } catch (error) {
+                errors.push(error);
+            }
+        }
 
-    private destroy() {
-        this.isDestroyed = true;
-        window.removeEventListener('resize', this.handleResize);
-        this.entityManager.destroy();
-        this.inputsHandler.destroy();
-        this.clock?.destroy();
-        this.timer?.destroy();
+        try {
+            const first = errors[0];
+            const status = errors.length ? {data: 'error', message: first instanceof Error ? first.message : String(first)} : {data: outcome};
+            window.parent.postMessage({type: 'status', ...status}, '*');
+        } catch (error) {
+            errors.push(error);
+        }
 
-        if (!this.#config.keepCanvasOnDestroy) this.#canvas?.remove();
+        if (errors.length) {
+            const failure = errors.length === 1 ? errors[0] : new AggregateError(errors, 'Engine shutdown failed', {cause: errors[0]});
+            if (!completion) throw failure;
+            completion.reject(failure);
+        } else {
+            completion?.resolve();
+        }
     }
 }
 

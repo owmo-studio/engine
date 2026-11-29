@@ -28,7 +28,10 @@ export class InputsHandler implements Entity {
 
     private eventListeners: {[key: string]: (e: Event | KeyboardEvent | MouseEvent | PointerEvent | TouchEvent) => void} = {};
 
-    constructor({target}: {target: Target}) {
+    constructor(
+        {target}: {target: Target},
+        private readonly canProcess: () => boolean = () => true,
+    ) {
         if (!TargetRegistrar.instance.register(target)) {
             throw new Error('Target has already been registered');
         }
@@ -185,7 +188,7 @@ export class InputsHandler implements Entity {
             }
         }
 
-        while (this.commandsToExecute.length > 0) {
+        while (this.commandsToExecute.length > 0 && this.canProcess()) {
             const command = this.commandsToExecute.pop();
             command?.execute();
         }
@@ -209,5 +212,9 @@ export class InputsHandler implements Entity {
         for (const key of Object.keys(this.eventListeners)) {
             this.target.removeEventListener(key, this.eventListeners[key]);
         }
+        this.eventListeners = {};
+        this.binds = {};
+        this.commandsToExecute.length = 0;
+        this.deferredStateChanges.length = 0;
     }
 }

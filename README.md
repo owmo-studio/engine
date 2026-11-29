@@ -8,6 +8,16 @@ Please **DO NOT** use this in a production environment prior to a 1.0 release; t
 
 https://www.owmo.studio/
 
+## Finishing or cancelling a render
+
+After `await engine.init(config)`, call `engine.run()` and keep its promise. An offline run draws every configured sample, awaits `engine.export()`, then destroys its registered entities in reverse registration order.
+
+- Call `engine.finishAndExport()` during a run to finish the current frame and export once. Between frames it exports the most recently completed frame. If the first frame is still queued, it lets that frame draw. Outside a run the call has no effect.
+- Call `engine.shutdown()` to cancel queued rendering or to dispose of an initialized engine before starting a run. A callback already executing gets to return. An export already in progress gets to settle.
+- Await the `run()` promise for completion. Successful export and explicit cancellation resolve after cleanup. A processing, export, or cleanup failure rejects. Create a fresh engine for the next render.
+
+After teardown the engine posts a message to `window.parent` with `type: 'status'` and `data` equal to `'done'`, `'cancelled'`, or `'error'`. Errors include a string `message`. Capture the output only on `'done'`. Set `keepCanvasOnDestroy: true` to keep the canvas attached at its final dimensions for display or capture. The engine removes its injected stylesheet on shutdown.
+
 ## License
 
 ISC @ Owen Moore | OWMO Studio LTD

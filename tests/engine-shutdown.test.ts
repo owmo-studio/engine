@@ -1,0 +1,309 @@
+import {Clock, Engine} from '../src';
+import * as ERR from '../src/core/engine.errors';
+
+describe('Engine shutdown', () => {
+    let engine: Engine;
+    let frames: Map<number, FrameRequestCallback>;
+    let post: jest.SpyInstance;
+
+    function nextFrame() {
+        const entry = frames.entries().next().value;
+        if (!entry) throw new Error('No frame scheduled');
+        const [id, callback] = entry;
+        frames.delete(id);
+        callback(0);
+    }
+
+    function expectStatus(data: string, message?: string) {
+        const status = message === undefined ? {type: 'status', data} : {type: 'status', data, message};
+        expect(post.mock.calls).toEqual([[status, '*']]);
+    }
+
+    beforeEach(() => {
+        engine = new Engine();
+        frames = new Map();
+        let nextId = 0;
+        jest.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
+            const id = nextId++;
+            frames.set(id, callback);
+            return id;
+        });
+        jest.spyOn(window, 'cancelAnimationFrame').mockImplementation(id => {
+            frames.delete(id);
+        });
+        post = jest.spyOn(window.parent, 'postMessage').mockImplementation(() => {});
+        engine.export = jest.fn().mockResolvedValue(undefined);
+    });
+
+    afterEach(() => {
+        engine.shutdown();
+        document.body.replaceChildren();
+        jest.useRealTimers();
+        jest.restoreAllMocks();
+    });
+
+    test.each([1, 2])('draws and finishes all %i offline samples before exporting', async samples => {
+        await engine.init({renderMethod: 'offline', samples, keepCanvasOnDestroy: true});
+        const calls: string[] = [];
+        engine.entityManager.register({
+            update: ({sample}) => calls.push('update ' + sample),
+            lateUpdate: () => calls.push('late'),
+            execute: ({sample}) => calls.push('draw ' + sample),
+            finish: () => calls.push('finish'),
+            destroy: () => calls.push('destroy'),
+        });
+        engine.export = async () => {
+            calls.push('export');
+        };
+        post.mockImplementation(() => calls.push('done'));
+        const run = engine.run();
+        const expected = [];
+        for (let sample = 1; sample <= samples; sample++) {
+            nextFrame();
+            expected.push('update ' + sample, 'late', 'draw ' + sample, 'finish');
+        }
+        await run;
+        expect(calls).toEqual([...expected, 'export', 'destroy', 'done']);
+        expect(frames.size).toBe(0);
+        expectStatus('done');
+    });
+
+    test.each([0, 1])('cancels queued work after %i completed frames', async count => {
+        await engine.init();
+        const execute = jest.fn();
+        const destroy = jest.fn();
+        engine.entityManager.register({execute, destroy});
+        const run = engine.run();
+        if (count) nextFrame();
+        const [stale] = frames.values();
+        engine.shutdown();
+        expect(frames.size).toBe(0);
+        expect(destroy).toHaveBeenCalledTimes(1);
+        stale(0);
+        engine.shutdown();
+        engine.finishAndExport();
+        await run;
+        expect(execute).toHaveBeenCalledTimes(count);
+        expect(engine.export).not.toHaveBeenCalled();
+        expectStatus('cancelled');
+        await expect(engine.run()).rejects.toThrow(ERR.IS_DESTROYED);
+    });
+
+    test('Escape on the last offline sample skips the remaining commands, draw, and export', async () => {
+        await engine.init({renderMethod: 'offline', samples: 1});
+        const skip = jest.fn();
+        const destroy = jest.fn();
+        engine.inputsHandler.bind({input: 'a', keyAction: 'down', command: {execute: skip}});
+        engine.inputsHandler.bind({
+            input: 'Escape',
+            keyAction: 'down',
+            command: {
+                execute: () => {
+                    engine.shutdown();
+                    expect(destroy).not.toHaveBeenCalled();
+                },
+            },
+        });
+        engine.entityManager.register({update: skip, lateUpdate: skip, execute: skip, finish: skip, destroy});
+        const run = engine.run();
+        for (const key of ['a', 'Escape']) window.dispatchEvent(new KeyboardEvent('keydown', {key}));
+        nextFrame();
+        await run;
+        expect(skip).not.toHaveBeenCalled();
+        expect(engine.export).not.toHaveBeenCalled();
+        expect(destroy).toHaveBeenCalledTimes(1);
+        expectStatus('cancelled');
+    });
+
+    test.each(['start', 'resize', 'update', 'lateUpdate', 'execute', 'finish'])('cancelling in %s skips later entities in that phase', async hook => {
+        await engine.init();
+        const skip = jest.fn();
+        engine.entityManager.register({[hook]: () => engine.shutdown()});
+        engine.entityManager.register({[hook]: skip});
+        const run = engine.run();
+        if (hook !== 'start') nextFrame();
+        await run;
+        expect(skip).not.toHaveBeenCalled();
+        expect(frames.size).toBe(0);
+        expectStatus('cancelled');
+    });
+
+    test.each(['before first frame', 'during draw', 'between frames'])('finishAndExport %s exports one complete realtime frame', async timing => {
+        await engine.init();
+        const calls: string[] = [];
+        engine.entityManager.register({
+            execute: () => {
+                calls.push('draw');
+                if (timing === 'during draw') engine.finishAndExport();
+            },
+            finish: () => calls.push('finish'),
+        });
+        engine.export = async () => {
+            calls.push('export');
+        };
+        const run = engine.run();
+        if (timing === 'before first frame') engine.finishAndExport();
+        nextFrame();
+        if (timing === 'between frames') {
+            const [stale] = frames.values();
+            engine.finishAndExport();
+            stale(0);
+        }
+        await run;
+        expect(calls).toEqual(['draw', 'finish', 'export']);
+        expect(frames.size).toBe(0);
+        expectStatus('done');
+    });
+
+    test.each(['resolve', 'reject'])('an in-flight export owns the run until it settles (%s)', async outcome => {
+        await engine.init({renderMethod: 'offline'});
+        const destroy = jest.fn();
+        engine.entityManager.register({destroy});
+        const failure = new Error('export failed');
+        let settle!: () => void;
+        engine.export = jest.fn(
+            () =>
+                new Promise<void>((resolve, reject) => {
+                    settle = outcome === 'resolve' ? resolve : () => reject(failure);
+                }),
+        );
+        const run = engine.run();
+        nextFrame();
+        engine.shutdown();
+        engine.finishAndExport();
+        engine.shutdown();
+        await expect(engine.run()).rejects.toThrow(ERR.IS_RUNNING);
+        expect(post).not.toHaveBeenCalled();
+        expect(destroy).not.toHaveBeenCalled();
+        expect(engine.canvas.isConnected).toBe(true);
+        settle();
+        if (outcome === 'resolve') {
+            await expect(run).resolves.toBeUndefined();
+            expectStatus('done');
+        } else {
+            await expect(run).rejects.toBe(failure);
+            expectStatus('error', failure.message);
+        }
+        expect(engine.export).toHaveBeenCalledTimes(1);
+        expect(destroy).toHaveBeenCalledTimes(1);
+        expect(engine.canvas.isConnected).toBe(false);
+    });
+
+    test.each(['start', 'resize', 'update', 'lateUpdate', 'execute', 'finish'])('a %s failure rejects the run after cleanup', async hook => {
+        await engine.init();
+        const error = new Error(hook);
+        const destroy = jest.fn();
+        engine.entityManager.register({
+            [hook]: () => {
+                throw error;
+            },
+            destroy,
+        });
+        const run = engine.run();
+        if (hook !== 'start') nextFrame();
+        await expect(run).rejects.toBe(error);
+        expect(destroy).toHaveBeenCalledTimes(1);
+        expect(frames.size).toBe(0);
+        expect(engine.export).not.toHaveBeenCalled();
+        expectStatus('error', hook);
+    });
+
+    test('continues teardown in reverse order and reports processing and destructor failures together', async () => {
+        await engine.init();
+        const order: string[] = [];
+        const processing = new Error('draw failed');
+        const cleanup = new Error('cleanup failed');
+        const first = {isActive: false, destroy: () => order.push('first')};
+        engine.entityManager.register(first);
+        engine.entityManager.register({
+            destroy: () => {
+                order.push('second');
+                throw cleanup;
+            },
+        });
+        engine.entityManager.register({
+            execute: () => {
+                throw processing;
+            },
+            destroy: () => {
+                order.push('third');
+                engine.shutdown();
+                engine.entityManager.delist(first);
+                engine.entityManager.destroy();
+            },
+        });
+        const run = engine.run();
+        nextFrame();
+        await expect(run).rejects.toMatchObject({cause: processing, errors: [processing, cleanup]});
+        expect(order).toEqual(['third', 'second', 'first']);
+        expectStatus('error', processing.message);
+        expect(document.querySelector('style, canvas')).toBeNull();
+        const next = new Engine();
+        await next.init();
+        next.shutdown();
+    });
+
+    test('a cleanup-only failure suppresses done after a successful export', async () => {
+        await engine.init({renderMethod: 'offline'});
+        const failure = new Error('cleanup failed');
+        engine.entityManager.register({
+            destroy: () => {
+                throw failure;
+            },
+        });
+        const run = engine.run();
+        nextFrame();
+        await expect(run).rejects.toBe(failure);
+        expect(engine.export).toHaveBeenCalledTimes(1);
+        expectStatus('error', failure.message);
+    });
+
+    test.each([
+        [true, true],
+        [true, false],
+        [false, true],
+        [false, false],
+    ])('shutdown before run with supplied canvas %s and retention %s', async (supplied, keep) => {
+        jest.useFakeTimers({doNotFake: ['requestAnimationFrame', 'cancelAnimationFrame']});
+        const style = document.body.appendChild(document.createElement('style'));
+        const canvas = supplied ? document.body.appendChild(document.createElement('canvas')) : undefined;
+        await engine.init({canvas, keepCanvasOnDestroy: keep, debounceResizeMs: 100});
+        const destroy = jest.fn();
+        engine.entityManager.register({destroy});
+        const {width, height} = engine.canvas;
+        window.dispatchEvent(new Event('resize'));
+        expect(jest.getTimerCount()).toBe(1);
+        engine.shutdown();
+        engine.shutdown();
+        window.dispatchEvent(new Event('resize'));
+        expect(jest.getTimerCount()).toBe(0);
+        expect(destroy).toHaveBeenCalledTimes(1);
+        expect(engine.canvas.isConnected).toBe(keep);
+        expect(engine.canvas.width).toBe(width);
+        expect(engine.canvas.height).toBe(height);
+        expect([...document.body.querySelectorAll('style')]).toEqual([style]);
+        expectStatus('cancelled');
+    });
+
+    test('a partial initialization rolls back acquired resources and leaves a supplied canvas with its owner', async () => {
+        const owner = document.body.appendChild(document.createElement('section'));
+        const canvas = owner.appendChild(document.createElement('canvas'));
+        const failure = new Error('resize failed');
+        const width = jest.spyOn(HTMLCanvasElement.prototype, 'width', 'set').mockImplementationOnce(() => {
+            throw failure;
+        });
+        const clocks = jest.spyOn(Clock.prototype, 'destroy');
+        const remove = jest.spyOn(window, 'removeEventListener');
+        await expect(engine.init({canvas})).rejects.toBe(failure);
+        engine.shutdown();
+        expectStatus('error', failure.message);
+        expect(clocks).toHaveBeenCalledTimes(2);
+        expect(remove).toHaveBeenCalledWith('resize', expect.any(Function));
+        expect(canvas.parentNode).toBe(owner);
+        expect(document.querySelector('style')).toBeNull();
+        width.mockRestore();
+        const next = new Engine();
+        await next.init();
+        next.shutdown();
+    });
+});
