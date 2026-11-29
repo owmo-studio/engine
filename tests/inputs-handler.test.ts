@@ -169,3 +169,68 @@ describe('Input Handler', () => {
         });
     });
 });
+
+describe('held keys', () => {
+    let target: HTMLElement;
+    let handler: InputsHandler;
+    const key = (type: string, key: string) => target.dispatchEvent(new KeyboardEvent(type, {key}));
+    function tick() {
+        handler.update();
+        handler.lateUpdate();
+    }
+
+    beforeEach(() => {
+        target = document.createElement('div');
+        handler = new InputsHandler({target});
+    });
+
+    afterEach(() => handler.destroy());
+
+    test('a standalone hold binding repeats until keyup and can be pressed again', () => {
+        const execute = jest.fn();
+        handler.bind({input: 'a', keyAction: 'hold', command: {execute}});
+        key('keydown', 'a');
+        tick();
+        tick();
+        key('keyup', 'a');
+        tick();
+        expect(execute).toHaveBeenCalledTimes(2);
+        key('keydown', 'a');
+        tick();
+        expect(execute).toHaveBeenCalledTimes(3);
+    });
+
+    test.each(['target', 'window'])('%s blur releases held keys and preserves a pending down command', source => {
+        const held = jest.fn();
+        const down = jest.fn();
+        handler.bind({input: 'a', keyAction: 'hold', command: {execute: held}});
+        handler.bind({input: 'b', keyAction: 'down', command: {execute: down}});
+        key('keydown', 'a');
+        tick();
+        key('keydown', 'b');
+        (source === 'target' ? target : window).dispatchEvent(new Event('blur'));
+        tick();
+        expect(held).toHaveBeenCalledTimes(1);
+        expect(down).toHaveBeenCalledTimes(1);
+    });
+
+    test.each(['keyup', 'blur'])('a %s during command execution wins over an earlier keydown', release => {
+        const held = jest.fn();
+        handler.bind({input: 'a', keyAction: 'hold', command: {execute: held}});
+        handler.bind({
+            input: 'b',
+            keyAction: 'down',
+            command: {
+                execute: () => {
+                    key('keydown', 'a');
+                    if (release === 'keyup') key('keyup', 'a');
+                    else window.dispatchEvent(new Event('blur'));
+                },
+            },
+        });
+        key('keydown', 'b');
+        tick();
+        tick();
+        expect(held).not.toHaveBeenCalled();
+    });
+});

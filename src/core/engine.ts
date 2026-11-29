@@ -7,7 +7,7 @@ import {InputsHandler} from '../interaction/inputs-handler';
 import {Resolution, FrameData, Configuration} from './engine.interface';
 
 import * as ERR from './engine.errors';
-import {calculateFPS} from '../helpers/fps';
+import {createFPSCalculator} from '../helpers/fps';
 import {logFrameFPS, logRenderTime, logSampleProgress} from '../helpers/logging';
 
 type Phase = 'new' | 'ready' | 'starting' | 'waiting' | 'drawing' | 'exporting' | 'destroyed';
@@ -39,6 +39,7 @@ class Engine {
         return this.#config.seed;
     }
 
+    private readonly calculateFPS = createFPSCalculator();
     private clock!: Clock;
     private timer!: Clock;
     private frameData: FrameData = {
@@ -75,10 +76,11 @@ class Engine {
     private initialize(params?: Configuration) {
         this.#config = new ConfigManager(params ?? {});
 
-        const {renderMethod, framerate, frame} = this.#config;
+        const {renderMethod, framerate, frame, samples} = this.#config;
         if (renderMethod === 'offline') {
             if (!Number.isInteger(frame)) throw Error(ERR.MUST_BE_INT.replace('%s', 'frame'));
-            if (!Number.isInteger(framerate)) throw Error(ERR.MUST_BE_INT.replace('%s', 'framerate'));
+            if (!Number.isSafeInteger(samples) || samples <= 0) throw Error('samples must be a positive safe integer');
+            if (!Number.isFinite(framerate) || framerate <= 0) throw Error('framerate must be a finite positive number');
         }
 
         this.clock = new Clock();
@@ -210,36 +212,32 @@ class Engine {
     private resize() {
         this.needsResize = false;
 
-        const {fitMode} = this.#config;
-        const {aspectRatio, devicePixelRatio} = this.#resolution;
-
-        const w = fitMode === 'exact' ? this.#config.width : window.innerWidth;
-        const h = fitMode === 'exact' ? this.#config.height : window.innerHeight;
-        const d = fitMode === 'exact' ? (this.#config.devicePixelRatio ?? 1) : devicePixelRatio;
-        const p = fitMode !== 'exact' ? (this.#config.canvasPadding ?? 0) : 0;
-        const a = fitMode === 'aspect' ? aspectRatio : w / h;
-
-        const resolution = {
-            width: h * a >= w ? w : h * a,
-            height: w / a >= h ? h : w / a,
-        };
-
-        this.#resolution.width = resolution.width * d;
-        this.#resolution.height = resolution.height * d;
-        this.#resolution.aspectRatio = resolution.width / resolution.height;
-        this.#resolution.devicePixelRatio = d;
-
-        if (p > 0 && p <= 0.5) {
-            const min = Math.min(this.#resolution.width, this.#resolution.height);
-            this.#resolution.width -= min * p;
-            this.#resolution.height -= min * p;
+        const {fitMode, canvasPadding} = this.#config;
+        const devicePixelRatio = fitMode === 'exact' ? this.#config.devicePixelRatio : this.#resolution.devicePixelRatio;
+        let width = fitMode === 'exact' ? this.#config.width : window.innerWidth;
+        let height = fitMode === 'exact' ? this.#config.height : window.innerHeight;
+        if (fitMode === 'aspect') {
+            const aspect = this.#resolution.aspectRatio;
+            if (height * aspect < width) width = height * aspect;
+            else height = width / aspect;
         }
 
-        this.#canvas.width = this.#resolution.width;
-        this.#canvas.height = this.#resolution.height;
-        this.#canvas.style.width = resolution.width + 'px';
-        this.#canvas.style.height = resolution.height + 'px';
+        const scaledWidth = width * devicePixelRatio;
+        const scaledHeight = height * devicePixelRatio;
+        const padding = fitMode !== 'exact' && canvasPadding > 0 && canvasPadding <= 0.5 ? Math.min(scaledWidth, scaledHeight) * canvasPadding : 0;
+        const pixelWidth = Math.trunc(scaledWidth - padding);
+        const pixelHeight = Math.trunc(scaledHeight - padding);
 
+        // Assigning a canvas dimension resets its backing buffer, even when the value is unchanged.
+        if (this.#canvas.width !== pixelWidth) this.#canvas.width = pixelWidth;
+        if (this.#canvas.height !== pixelHeight) this.#canvas.height = pixelHeight;
+        this.#canvas.style.width = width + 'px';
+        this.#canvas.style.height = height + 'px';
+
+        this.#resolution.width = this.#canvas.width;
+        this.#resolution.height = this.#canvas.height;
+        this.#resolution.aspectRatio = width / height;
+        this.#resolution.devicePixelRatio = devicePixelRatio;
         this.entityManager.resize(this.#resolution);
     }
 
@@ -288,7 +286,7 @@ class Engine {
 
         if (this.#config.renderMethod === 'realtime') {
             this.frameData.frame++;
-            this.frameData.fps = calculateFPS(this.frameData.deltaTime);
+            this.frameData.fps = this.calculateFPS(this.frameData.deltaTime);
 
             if (this.#config.logRenderInfo) {
                 logFrameFPS(this.frameData.frame, this.frameData.fps);
