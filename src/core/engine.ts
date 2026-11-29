@@ -1,4 +1,5 @@
 import {Clock} from './clock';
+import {releaseCanvasStyle, retainCanvasStyle} from './retained-canvas-styles';
 import {Utils} from '../helpers/utils';
 import {ConfigManager} from '../managers/config-manager';
 import {EntityManager} from '../managers/entity-manager';
@@ -109,6 +110,8 @@ class Engine {
 
         this.resize();
         document.body.appendChild(this.#canvas);
+        // Replace the previous render's CSS only after this canvas has initialized successfully.
+        releaseCanvasStyle(this.#canvas);
     }
 
     export: () => Promise<void> = async () => {};
@@ -335,7 +338,10 @@ class Engine {
             () => {
                 if (initialized && !this.#config.keepCanvasOnDestroy) this.#canvas.remove();
             },
-            () => this.style?.remove(),
+            () => {
+                if (initialized && this.#config.keepCanvasOnDestroy && this.style) retainCanvasStyle(this.#canvas, this.style);
+                else this.style?.remove();
+            },
         ];
         for (const release of cleanup) {
             try {

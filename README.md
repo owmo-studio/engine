@@ -16,7 +16,7 @@ After `await engine.init(config)`, call `engine.run()` and keep its promise. An 
 - Call `engine.shutdown()` to cancel queued rendering or to dispose of an initialized engine before starting a run. A callback already executing gets to return. An export already in progress gets to settle.
 - Await the `run()` promise for completion. Successful export and explicit cancellation resolve after cleanup. A processing, export, or cleanup failure rejects. Create a fresh engine for the next render.
 
-After teardown the engine posts a message to `window.parent` with `type: 'status'` and `data` equal to `'done'`, `'cancelled'`, or `'error'`. Errors include a string `message`. Capture the output only on `'done'`. Set `keepCanvasOnDestroy: true` to keep the canvas attached at its final dimensions for display or capture. The engine removes its injected stylesheet on shutdown.
+After teardown the engine posts a message to `window.parent` with `type: 'status'` and `data` equal to `'done'`, `'cancelled'`, or `'error'`. Errors include a string `message`. Capture the output only on `'done'`. Set `keepCanvasOnDestroy: true` to keep the canvas attached at its final dimensions with the page layout and configured CSS intact. Removing the canvas releases its stylesheet. Initializing another render on the same canvas replaces its previous stylesheet.
 
 ## License
 

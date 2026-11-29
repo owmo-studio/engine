@@ -10,6 +10,7 @@
 ### Fixed
 
 - Shutdown cancels queued frames, preserves in-flight exports, and runs registered destructors on completion or failure.
+- Retained canvases keep their page layout and custom CSS after export.
 - Exact sizing preserves requested pixels. Resizing skips unchanged canvas dimensions.
 - Offline initialization rejects invalid sample counts and framerates.
 - Held keys release on keyup or focus loss.

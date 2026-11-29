@@ -68,6 +68,98 @@ describe('Engine shutdown', () => {
         expectStatus('done');
     });
 
+    async function renderSample() {
+        const run = engine.run();
+        nextFrame();
+        await run;
+    }
+
+    test('the retained one-sample canvas has the same page layout and custom CSS at done as during the draw', async () => {
+        await engine.init({renderMethod: 'offline', keepCanvasOnDestroy: true, css: 'body > canvas:empty { border-top: 3px solid red; }'});
+        function presentation() {
+            const body = getComputedStyle(document.body);
+            return [
+                body.backgroundColor,
+                body.height,
+                body.margin,
+                body.display,
+                body.justifyContent,
+                body.alignItems,
+                getComputedStyle(engine.canvas).borderTopWidth,
+            ];
+        }
+        let duringDraw: string[] = [];
+        let atDone: string[] = [];
+        engine.entityManager.register({
+            execute: () => {
+                duringDraw = presentation();
+            },
+        });
+        post.mockImplementation(() => {
+            atDone = presentation();
+        });
+        await renderSample();
+        expectStatus('done');
+        expect(duringDraw).toEqual(['rgb(0, 0, 0)', '100%', '0px', 'flex', 'center', 'center', '3px']);
+        expect(atDone).toEqual(duringDraw);
+        expect(engine.canvas.isConnected).toBe(true);
+    });
+
+    test('reusing a retained canvas replaces its CSS, and discarding it restores the host stylesheet', async () => {
+        const hostStyle = document.body.appendChild(document.createElement('style'));
+        hostStyle.textContent = 'body { background: white; }';
+        const hostBackground = getComputedStyle(document.body).backgroundColor;
+        const canvas = document.createElement('canvas');
+        for (const color of ['red', 'blue']) {
+            engine = new Engine();
+            await engine.init({renderMethod: 'offline', canvas, keepCanvasOnDestroy: true, css: 'body { color: ' + color + '; }'});
+            await renderSample();
+            expect(document.querySelectorAll('style')).toHaveLength(2);
+            expect(getComputedStyle(document.body).color).toBe(color);
+        }
+
+        engine = new Engine();
+        await engine.init({renderMethod: 'offline', canvas});
+        expect(document.querySelectorAll('style')).toHaveLength(2);
+        await renderSample();
+        expect(canvas.isConnected).toBe(false);
+        expect([...document.querySelectorAll('style')]).toEqual([hostStyle]);
+        expect(getComputedStyle(document.body).backgroundColor).toBe(hostBackground);
+    });
+
+    test('removing a retained canvas releases only its stylesheet', async () => {
+        await engine.init({renderMethod: 'offline', keepCanvasOnDestroy: true, css: 'body { color: red; }'});
+        await renderSample();
+        const first = engine.canvas;
+        engine = new Engine();
+        await engine.init({renderMethod: 'offline', keepCanvasOnDestroy: true, css: 'body { color: blue; }'});
+        await renderSample();
+        first.remove();
+        await Promise.resolve();
+        expect(document.querySelectorAll('style')).toHaveLength(1);
+        expect(getComputedStyle(document.body).color).toBe('blue');
+        engine.canvas.remove();
+        await Promise.resolve();
+        expect(document.querySelector('style')).toBeNull();
+    });
+
+    test('a failed initialization on a retained canvas rolls back only the new stylesheet', async () => {
+        await engine.init({renderMethod: 'offline', keepCanvasOnDestroy: true, css: 'body { color: red; }'});
+        await renderSample();
+        const canvas = engine.canvas;
+        const style = document.querySelector('style');
+        engine = new Engine();
+        jest.spyOn(HTMLCanvasElement.prototype, 'width', 'set').mockImplementationOnce(() => {
+            throw Error('resize failed');
+        });
+        await expect(engine.init({canvas, keepCanvasOnDestroy: true, fitMode: 'exact', width: canvas.width + 1, devicePixelRatio: 1})).rejects.toThrow(
+            'resize failed',
+        );
+        expect(canvas.isConnected).toBe(true);
+        expect([...document.querySelectorAll('style')]).toEqual([style]);
+        expect(getComputedStyle(document.body).color).toBe('red');
+    });
+
     test.each([0, 1])('cancels queued work after %i completed frames', async count => {
         await engine.init();
         const execute = jest.fn();
@@ -268,6 +360,7 @@ describe('Engine shutdown', () => {
         const style = document.body.appendChild(document.createElement('style'));
         const canvas = supplied ? document.body.appendChild(document.createElement('canvas')) : undefined;
         await engine.init({canvas, keepCanvasOnDestroy: keep, debounceResizeMs: 100});
+        const renderStyle = document.body.querySelectorAll('style')[1];
         const destroy = jest.fn();
         engine.entityManager.register({destroy});
         const {width, height} = engine.canvas;
@@ -281,7 +374,7 @@ describe('Engine shutdown', () => {
         expect(engine.canvas.isConnected).toBe(keep);
         expect(engine.canvas.width).toBe(width);
         expect(engine.canvas.height).toBe(height);
-        expect([...document.body.querySelectorAll('style')]).toEqual([style]);
+        expect([...document.body.querySelectorAll('style')]).toEqual(keep ? [style, renderStyle] : [style]);
         expectStatus('cancelled');
     });
 
