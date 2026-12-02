@@ -57,6 +57,67 @@ describe('Engine rendering', () => {
         expect(engine.canvas.height).toBe(engine.resolution.height);
     });
 
+    function resizeWindow(width: number, height: number) {
+        jest.replaceProperty(window, 'innerWidth', width);
+        jest.replaceProperty(window, 'innerHeight', height);
+        window.dispatchEvent(new Event('resize'));
+        jest.advanceTimersByTime(0);
+    }
+
+    test.each(['fill', 'aspect', 'exact'] as const)('offline %s keeps the init size through export and notifies entities once', async fitMode => {
+        resizeWindow(800, 600);
+        await engine.init({renderMethod: 'offline', fitMode, aspectRatio: 1, samples: 2, devicePixelRatio: 0.5});
+        const initial = {...engine.resolution};
+        const widthWrites = jest.spyOn(HTMLCanvasElement.prototype, 'width', 'set');
+        const heightWrites = jest.spyOn(HTMLCanvasElement.prototype, 'height', 'set');
+        const events: string[] = [];
+        const checkSize = () => {
+            expect(engine.resolution).toEqual(initial);
+            expect([engine.canvas.width, engine.canvas.height]).toEqual([initial.width, initial.height]);
+        };
+        engine.entityManager.register({
+            resize: resolution => {
+                expect(resolution).toEqual(initial);
+                events.push('resize');
+            },
+            execute: ({sample}) => {
+                checkSize();
+                events.push('draw ' + sample);
+            },
+        });
+        engine.export = async () => {
+            resizeWindow(400, 300);
+            checkSize();
+            events.push('export');
+        };
+
+        resizeWindow(640, 480);
+        const run = engine.run();
+        jest.advanceTimersToNextTimer();
+        resizeWindow(320, 240);
+        jest.advanceTimersToNextTimer();
+        await run;
+        expect(events).toEqual(['resize', 'draw 1', 'draw 2', 'export']);
+        expect(widthWrites).not.toHaveBeenCalled();
+        expect(heightWrites).not.toHaveBeenCalled();
+    });
+
+    test('realtime fill reads the viewport on the first frame and on later window resize events', async () => {
+        resizeWindow(800, 600);
+        await engine.init({renderMethod: 'realtime', fitMode: 'fill', devicePixelRatio: 1});
+        const sizes: number[][] = [];
+        engine.entityManager.register({resize: ({width, height}) => sizes.push([width, height])});
+        resizeWindow(640, 480);
+        const run = engine.run();
+        jest.advanceTimersToNextTimer();
+        resizeWindow(320, 240);
+        jest.advanceTimersToNextTimer();
+        expect(sizes).toEqual([[640, 480], [320, 240]]);
+        expect([engine.canvas.width, engine.canvas.height]).toEqual([320, 240]);
+        engine.shutdown();
+        await run;
+    });
+
     test.each([NaN, Infinity, -1, 0, 1.5, Number.MAX_SAFE_INTEGER + 1])('rejects offline sample count %s during init', async samples => {
         await expect(engine.init({renderMethod: 'offline', samples})).rejects.toThrow(/samples/);
         expect(window.parent.postMessage).toHaveBeenCalledWith(expect.objectContaining({data: 'error'}), '*');

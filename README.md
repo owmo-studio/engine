@@ -12,6 +12,8 @@ https://www.owmo.studio/
 
 After `await engine.init(config)`, call `engine.run()` and keep its promise. An offline run draws every configured sample, awaits `engine.export()`, then destroys its registered entities in reverse registration order.
 
+Offline renders size the canvas during `init()` and keep that drawing-buffer size through export, even if the window resizes. Active entities receive the initialized resolution in their first-frame `resize(resolution)` callback before drawing. Realtime renders also respond to window resize events using the configured fit mode.
+
 - Call `engine.finishAndExport()` during a run to finish the current frame and export once. Between frames it exports the most recently completed frame. If the first frame is still queued, it lets that frame draw. Outside a run the call has no effect.
 - Call `engine.shutdown()` to cancel queued rendering or to dispose of an initialized engine before starting a run. A callback already executing gets to return. An export already in progress gets to settle.
 - Await the `run()` promise for completion. Successful export and explicit cancellation resolve after cleanup. A processing, export, or cleanup failure rejects. Create a fresh engine for the next render.

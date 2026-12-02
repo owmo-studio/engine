@@ -94,10 +94,12 @@ class Engine {
         this.style.innerHTML = `*{margin:0;padding:0;overflow:clip;background:#000;height:100%;}body{display:flex;justify-content:center;align-items:center;}${this.#config.css ?? ''}`;
         document.body.appendChild(this.style);
 
-        this.handleResize = Utils.debounce(() => {
-            this.needsResize = true;
-        }, this.#config.debounceResizeMs);
-        window.addEventListener('resize', this.handleResize);
+        if (renderMethod === 'realtime') {
+            this.handleResize = Utils.debounce(() => {
+                this.needsResize = true;
+            }, this.#config.debounceResizeMs);
+            window.addEventListener('resize', this.handleResize);
+        }
 
         this.#canvas = this.#config.canvas;
 
@@ -108,7 +110,7 @@ class Engine {
             aspectRatio: this.#config.aspectRatio,
         };
 
-        this.resize();
+        this.sizeCanvas();
         document.body.appendChild(this.#canvas);
         // Replace the previous render's CSS only after this canvas has initialized successfully.
         releaseCanvasStyle(this.#canvas);
@@ -177,7 +179,11 @@ class Engine {
         try {
             this.clock.tick();
             this.timer.tick();
-            if (this.needsResize) this.resize();
+            if (this.needsResize) {
+                this.needsResize = false;
+                if (this.#config.renderMethod === 'realtime') this.sizeCanvas();
+                this.entityManager.resize(this.#resolution);
+            }
             if (this.canProcess()) this.update();
             if (this.canProcess()) this.lateUpdate();
             if (this.canProcess()) this.entityManager.execute(this.frameData);
@@ -212,9 +218,7 @@ class Engine {
         this.finalize('done');
     }
 
-    private resize() {
-        this.needsResize = false;
-
+    private sizeCanvas() {
         const {fitMode, canvasPadding} = this.#config;
         const devicePixelRatio = fitMode === 'exact' ? this.#config.devicePixelRatio : this.#resolution.devicePixelRatio;
         let width = fitMode === 'exact' ? this.#config.width : window.innerWidth;
@@ -241,7 +245,6 @@ class Engine {
         this.#resolution.height = this.#canvas.height;
         this.#resolution.aspectRatio = width / height;
         this.#resolution.devicePixelRatio = devicePixelRatio;
-        this.entityManager.resize(this.#resolution);
     }
 
     isFullscreen() {

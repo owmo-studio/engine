@@ -12,6 +12,7 @@
 - Shutdown cancels queued frames, preserves in-flight exports, and runs registered destructors on completion or failure.
 - Retained canvases keep their page layout and custom CSS after export.
 - Exact sizing preserves requested pixels. Resizing skips unchanged canvas dimensions.
+- Offline renders keep their initial drawing-buffer size through export when the window resizes.
 - Offline initialization rejects invalid sample counts and framerates.
 - Held keys release on keyup or focus loss.
 - Realtime FPS uses each engine's last 60 frame durations.
