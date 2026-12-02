@@ -2,6 +2,7 @@
     "name": "@owmo/engine",
     "description": "A TypeScript engine for constructing canvas-based render pipelines, offering a framework for rendering realtime or frame based outputs.",
     "version": "0.7.3",
+    "files": ["dist"],
     "main": "dist/index.js",
     "module": "dist/index.mjs",
     "types": "dist/index.d.ts",
