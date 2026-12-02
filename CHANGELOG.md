@@ -19,4 +19,5 @@
 
 ### Maintenance
 
+- Updated build and test dependencies to address security advisories.
 - Added CPU-only regression coverage for rendering, teardown, and keyboard input.
