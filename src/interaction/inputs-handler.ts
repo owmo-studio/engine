@@ -1,6 +1,6 @@
 import {Registrar} from '../helpers/registrar';
 import {Bind, Entity, Command} from '../core/engine.interface';
-import {supportedEvents, validActions, validKeyCodes, validMouseEvents, validTouchEvents} from './inputs-handler.constants';
+import {sidedModifiers, validActions, validMouseEvents, validTouchEvents} from './inputs-handler.constants';
 
 export type Target = Window | Document | HTMLCanvasElement | HTMLElement;
 
@@ -19,6 +19,7 @@ class TargetRegistrar extends Registrar {
 
 export class InputsHandler implements Entity {
     private target: Target;
+    private destroyed = false;
 
     private blurWindow?: Window | null;
     private lock: boolean = false;
@@ -46,13 +47,13 @@ export class InputsHandler implements Entity {
 
     private handleKeyDown = (e: Event): void => {
         if (!(e instanceof KeyboardEvent)) return;
-        const bind = this.binds[e.key];
+        const bind = this.binds[e.code];
         if (bind?.keyAction === 'hold' || (bind?.keyAction === 'down' && !e.repeat)) this.setState(bind, true);
     };
 
     private handleKeyUp = (e: Event): void => {
         if (!(e instanceof KeyboardEvent)) return;
-        const bind = this.binds[e.key];
+        const bind = this.binds[e.code];
         if (bind?.keyAction === 'hold') this.setState(bind, null);
         if (bind?.keyAction === 'up') this.setState(bind, true);
     };
@@ -82,19 +83,25 @@ export class InputsHandler implements Entity {
     }
 
     bind(bind: Bind) {
+        if (this.destroyed) throw new Error('InputsHandler has already been destroyed');
         const {input, keyAction, command} = bind;
 
         if (!command) {
             throw new Error(`A valid Command must be provided`);
         }
 
-        if (!supportedEvents.has(input)) {
-            throw new Error(`Bind input ${input} is not valid`);
-        }
-
-        if (validKeyCodes.has(input)) {
-            // Key
-            if (!keyAction) throw new Error(`You must provide an keyAction for Key inputs: ['down', 'up', 'hold']`);
+        if (validMouseEvents.has(input)) {
+            this.listen(input, input === 'dblclick' ? this.handleDblClick : this.handleClick);
+        } else if (validTouchEvents.has(input)) {
+            // Touch
+        } else {
+            if (sidedModifiers.has(input)) {
+                throw new Error(`Use ${input}Left or ${input}Right to bind a physical modifier key`);
+            }
+            if (typeof input !== 'string' || !/^[A-Z][A-Za-z0-9]+$/.test(input)) {
+                throw new Error('Keyboard bindings require a KeyboardEvent.code such as KeyA or Space');
+            }
+            if (!keyAction) throw new Error(`You must provide a keyAction for keyboard inputs: ['down', 'up', 'hold']`);
 
             if (!validActions.has(keyAction)) {
                 throw new Error(`Action ${keyAction} is not a valid Key keyAction`);
@@ -108,12 +115,6 @@ export class InputsHandler implements Entity {
                 else if ('ownerDocument' in this.target) this.blurWindow = this.target.ownerDocument.defaultView;
                 this.blurWindow?.addEventListener('blur', this.releaseHeldKeys);
             }
-        } else if (validMouseEvents.has(input)) {
-            this.listen(input, input === 'dblclick' ? this.handleDblClick : this.handleClick);
-        } else if (validTouchEvents.has(input)) {
-            // Touch
-        } else {
-            throw new Error(`Bind input ${input} is unkown!`);
         }
 
         if (this.isBound(input)) {
@@ -125,6 +126,9 @@ export class InputsHandler implements Entity {
 
     unbind(input: string) {
         if (this.isBound(input)) {
+            const bind = this.binds[input];
+            bind.state = null;
+            this.deferredStateChanges.delete(bind);
             delete this.binds[input];
         } else {
             console.warn(`Bind input ${input} was not bound`);
@@ -158,9 +162,11 @@ export class InputsHandler implements Entity {
     }
 
     destroy() {
-        if (!TargetRegistrar.instance.delist(this.target)) {
+        if (this.destroyed) {
             throw new Error('InputsHandler has already been destroyed');
         }
+        this.destroyed = true;
+        TargetRegistrar.instance.delist(this.target);
         for (const key of Object.keys(this.eventListeners)) {
             this.target.removeEventListener(key, this.eventListeners[key]);
         }

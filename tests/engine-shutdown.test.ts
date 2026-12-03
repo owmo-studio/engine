@@ -1,4 +1,4 @@
-import {Clock, Engine} from '../src';
+import {Clock, consoleReporter, Engine} from '../src';
 import * as ERR from '../src/core/engine.errors';
 
 describe('Engine shutdown', () => {
@@ -43,6 +43,7 @@ describe('Engine shutdown', () => {
     });
 
     test.each([1, 2])('draws and finishes all %i offline samples before exporting', async samples => {
+        const log = jest.spyOn(console, 'log').mockImplementation(() => {});
         await engine.init({renderMethod: 'offline', samples, keepCanvasOnDestroy: true});
         const calls: string[] = [];
         engine.entityManager.register({
@@ -66,6 +67,7 @@ describe('Engine shutdown', () => {
         expect(calls).toEqual([...expected, 'export', 'destroy', 'done']);
         expect(frames.size).toBe(0);
         expectStatus('done');
+        expect(log).not.toHaveBeenCalled();
     });
 
     async function renderSample() {
@@ -73,6 +75,82 @@ describe('Engine shutdown', () => {
         nextFrame();
         await run;
     }
+
+    test('reports each finished tick of an unbounded offline render until explicit export', async () => {
+        let now = 1000;
+        jest.spyOn(Clock, 'now').mockImplementation(() => now);
+        const onTickEnd = jest.fn();
+        const onExportComplete = jest.fn();
+        engine = new Engine({reporter: {onTickEnd, onExportComplete}});
+        await engine.init({renderMethod: 'offline', frame: 9, samples: Infinity});
+        engine.entityManager.register({
+            finish() {
+                now += 10;
+            },
+        });
+        engine.export = async () => {
+            now += 50;
+        };
+        const run = engine.run();
+        nextFrame();
+        nextFrame();
+        expect(onTickEnd.mock.calls).toEqual([
+            [{renderMethod: 'offline', frame: 9, sample: 1, samples: Infinity, durationMs: 10}],
+            [{renderMethod: 'offline', frame: 9, sample: 2, samples: Infinity, durationMs: 20}],
+        ]);
+        expect(onExportComplete).not.toHaveBeenCalled();
+        engine.finishAndExport();
+        await run;
+        expect(onExportComplete.mock.calls).toEqual([[{durationMs: 70}]]);
+        expect(frames.size).toBe(0);
+    });
+
+    test.each(['cancel', 'throw'])('skips reporter callbacks when an unbounded tick ends with %s', async action => {
+        const reporter = {onTickEnd: jest.fn(), onExportComplete: jest.fn()};
+        engine = new Engine({reporter});
+        await engine.init({renderMethod: 'offline', samples: Infinity});
+        engine.entityManager.register({
+            finish() {
+                if (action === 'throw') throw new Error('draw failed');
+                engine.shutdown();
+            },
+        });
+        const run = engine.run();
+        nextFrame();
+        if (action === 'throw') await expect(run).rejects.toThrow('draw failed');
+        else await run;
+        expect(reporter.onTickEnd).not.toHaveBeenCalled();
+        expect(reporter.onExportComplete).not.toHaveBeenCalled();
+    });
+
+    test('a custom reporter can extend the console preset for realtime renders', async () => {
+        const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+        const onFinished = jest.fn();
+        engine = new Engine({
+            reporter: {
+                ...consoleReporter,
+                onExportComplete(info) {
+                    consoleReporter.onExportComplete(info);
+                    onFinished(info.durationMs);
+                },
+            },
+        });
+        await engine.init();
+        const run = engine.run();
+        nextFrame();
+        engine.finishAndExport();
+        await run;
+        expect(log.mock.calls).toEqual([[expect.stringMatching(/^FPS: .+, Frame: 1$/)], [expect.stringMatching(/^Render > Total Time:/)]]);
+        expect(onFinished).toHaveBeenCalledWith(expect.any(Number));
+    });
+
+    test('the console preset reports completed finite samples and skips unbounded progress', () => {
+        const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+        const tick = {renderMethod: 'offline', frame: 0, sample: 2, samples: 2, durationMs: 1000} as const;
+        consoleReporter.onTickEnd({...tick, samples: Infinity});
+        consoleReporter.onTickEnd(tick);
+        expect(log.mock.calls).toEqual([['Render > Sample: 2 / 2 | 00:00:01 | 100%']]);
+    });
 
     test('the retained one-sample canvas has the same page layout and custom CSS at done as during the draw', async () => {
         await engine.init({renderMethod: 'offline', keepCanvasOnDestroy: true, css: 'body > canvas:empty { border-top: 3px solid red; }'});
@@ -164,10 +242,13 @@ describe('Engine shutdown', () => {
         await engine.init();
         const execute = jest.fn();
         const destroy = jest.fn();
-        engine.entityManager.register({execute, destroy});
+        const entity = {execute, destroy};
+        engine.entityManager.register(entity);
         const run = engine.run();
         if (count) nextFrame();
         const [stale] = frames.values();
+        engine.entityManager.remove(entity);
+        expect(destroy).not.toHaveBeenCalled();
         engine.shutdown();
         expect(frames.size).toBe(0);
         expect(destroy).toHaveBeenCalledTimes(1);
@@ -175,6 +256,7 @@ describe('Engine shutdown', () => {
         engine.shutdown();
         engine.finishAndExport();
         await run;
+        expect(destroy).toHaveBeenCalledTimes(1);
         expect(execute).toHaveBeenCalledTimes(count);
         expect(engine.export).not.toHaveBeenCalled();
         expectStatus('cancelled');
@@ -185,7 +267,7 @@ describe('Engine shutdown', () => {
         await engine.init({renderMethod: 'offline', samples: 1});
         const skip = jest.fn();
         const destroy = jest.fn();
-        engine.inputsHandler.bind({input: 'a', keyAction: 'down', command: {execute: skip}});
+        engine.inputsHandler.bind({input: 'KeyA', keyAction: 'down', command: {execute: skip}});
         engine.inputsHandler.bind({
             input: 'Escape',
             keyAction: 'down',
@@ -198,7 +280,8 @@ describe('Engine shutdown', () => {
         });
         engine.entityManager.register({update: skip, lateUpdate: skip, execute: skip, finish: skip, destroy});
         const run = engine.run();
-        for (const key of ['a', 'Escape']) window.dispatchEvent(new KeyboardEvent('keydown', {key}));
+        window.dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyA', key: 'a'}));
+        window.dispatchEvent(new KeyboardEvent('keydown', {code: 'Escape', key: 'Escape'}));
         nextFrame();
         await run;
         expect(skip).not.toHaveBeenCalled();
@@ -248,9 +331,14 @@ describe('Engine shutdown', () => {
     });
 
     test.each(['resolve', 'reject'])('an in-flight export owns the run until it settles (%s)', async outcome => {
+        const onExportComplete = jest.fn();
+        engine = new Engine({reporter: {onExportComplete}});
+        const state = engine.state;
         await engine.init({renderMethod: 'offline'});
+        expect(state).toMatchObject({phase: 'ready', renderMethod: 'offline'});
         const destroy = jest.fn();
-        engine.entityManager.register({destroy});
+        const entity = {finish: () => engine.entityManager.remove(entity), destroy};
+        engine.entityManager.register(entity);
         const failure = new Error('export failed');
         let settle!: () => void;
         engine.export = jest.fn(
@@ -268,15 +356,20 @@ describe('Engine shutdown', () => {
         expect(post).not.toHaveBeenCalled();
         expect(destroy).not.toHaveBeenCalled();
         expect(engine.canvas.isConnected).toBe(true);
+        expect(onExportComplete).not.toHaveBeenCalled();
+        expect(state.phase).toBe('running');
         settle();
         if (outcome === 'resolve') {
             await expect(run).resolves.toBeUndefined();
             expectStatus('done');
+            expect(onExportComplete).toHaveBeenCalledTimes(1);
         } else {
             await expect(run).rejects.toBe(failure);
             expectStatus('error', failure.message);
+            expect(onExportComplete).not.toHaveBeenCalled();
         }
         expect(engine.export).toHaveBeenCalledTimes(1);
+        expect(state).toMatchObject({phase: 'destroyed', renderMethod: 'offline'});
         expect(destroy).toHaveBeenCalledTimes(1);
         expect(engine.canvas.isConnected).toBe(false);
     });
@@ -315,12 +408,13 @@ describe('Engine shutdown', () => {
         });
         engine.entityManager.register({
             execute: () => {
+                engine.entityManager.remove(first);
                 throw processing;
             },
             destroy: () => {
                 order.push('third');
                 engine.shutdown();
-                engine.entityManager.delist(first);
+                engine.entityManager.remove(first);
                 engine.entityManager.destroy();
             },
         });
@@ -388,9 +482,10 @@ describe('Engine shutdown', () => {
         const clocks = jest.spyOn(Clock.prototype, 'destroy');
         const remove = jest.spyOn(window, 'removeEventListener');
         await expect(engine.init({canvas})).rejects.toBe(failure);
+        expect(engine.state).toMatchObject({phase: 'destroyed', renderMethod: undefined, seed: undefined, resolution: undefined});
         engine.shutdown();
         expectStatus('error', failure.message);
-        expect(clocks).toHaveBeenCalledTimes(2);
+        expect(clocks).toHaveBeenCalledTimes(1);
         expect(remove).toHaveBeenCalledWith('resize', expect.any(Function));
         expect(canvas.parentNode).toBe(owner);
         expect(document.querySelector('style')).toBeNull();

@@ -3,6 +3,33 @@ export type Seed = string | number;
 export type FitMode = 'fill' | 'aspect' | 'exact';
 export type RenderMethod = 'realtime' | 'offline';
 
+export interface ExportInfo {
+    durationMs: number;
+}
+
+export type TickInfo = {frame: number; durationMs: number} & (
+    | {renderMethod: 'realtime'; fps: number}
+    | {renderMethod: 'offline'; sample: number; samples: number}
+);
+
+export interface Reporter {
+    onTickEnd?: (info: TickInfo) => void;
+    onExportComplete?: (info: ExportInfo) => void;
+}
+
+export interface EngineOptions {
+    reporter?: Reporter;
+}
+
+export interface EngineState {
+    readonly isHeadless: boolean;
+    readonly isFullscreen: boolean;
+    readonly phase: 'new' | 'ready' | 'running' | 'destroyed';
+    readonly renderMethod: RenderMethod | undefined;
+    readonly seed: Seed | undefined;
+    readonly resolution: Resolution | undefined;
+}
+
 export interface Configuration {
     seed?: Seed;
 
@@ -11,7 +38,6 @@ export interface Configuration {
     canToggleFullscreen?: boolean;
     keepCanvasOnDestroy?: boolean;
     debounceResizeMs?: number;
-    logRenderInfo?: boolean;
 
     fitMode?: FitMode;
 
@@ -29,10 +55,10 @@ export interface Configuration {
 }
 
 export interface Resolution {
-    width: number;
-    height: number;
-    aspectRatio: number;
-    devicePixelRatio: number;
+    readonly width: number;
+    readonly height: number;
+    readonly aspectRatio: number;
+    readonly devicePixelRatio: number;
 }
 
 export interface FrameData {
@@ -61,9 +87,9 @@ export interface Command {
 
 export interface Bind {
     input: string;
-    keyAction?: string;
+    keyAction?: 'down' | 'up' | 'hold';
     command: Command;
     state?: true | null;
 }
 
-export type Callback = (params?: {[key: string]: any}) => any;
+export type Callback = (params: {[key: string]: any}) => any;

@@ -1,274 +1,115 @@
-import {Callback} from '../src/core/engine.interface';
 import {Node} from '../src/workflow/node';
 import {Pipeline} from '../src/workflow/pipeline';
 
-const callback: Callback = () => {};
-
-const none = {};
-const globals = {test: 'test'};
+const callback = () => ({});
 
 describe('Pipeline', () => {
-    let pipeline: Pipeline;
-    let nodes: Array<Node> = [];
-
-    beforeAll(() => {
-        // Hierarchy matches comment in "node.test.ts"
-        nodes.push(new Node({callback}));
-        nodes.push(new Node({callback, parents: [nodes[0]]}));
-        nodes.push(new Node({callback, children: [nodes[0]]}));
-        nodes.push(new Node({callback, parents: [nodes[2]], children: [nodes[1]]}));
-        nodes.push(new Node({callback, children: [nodes[1]]}));
-        nodes.push(new Node({callback, parents: [nodes[2]]}));
-        nodes.push(new Node({callback, label: 'alone'}));
-
-        // Quick validate setup
-        expect(nodes[0].parents.length).toBe(1);
-        expect(nodes[0].children.length).toBe(1);
-        expect(nodes[1].parents.length).toBe(3);
-        expect(nodes[1].children.length).toBe(0);
-        expect(nodes[2].parents.length).toBe(0);
-        expect(nodes[2].children.length).toBe(3);
-        expect(nodes[3].parents.length).toBe(1);
-        expect(nodes[3].children.length).toBe(1);
-        expect(nodes[4].parents.length).toBe(0);
-        expect(nodes[4].children.length).toBe(1);
-        expect(nodes[5].parents.length).toBe(1);
-        expect(nodes[5].children.length).toBe(0);
-        expect(nodes[6].parents.length).toBe(0);
-        expect(nodes[6].children.length).toBe(0);
+    test('automatic pipeline labels skip names already used by live pipelines', () => {
+        const named = new Pipeline({label: 'deadbeef', nodes: [new Node({label: 'first', callback})]});
+        const second = new Node({label: 'second', callback});
+        const third = new Node({label: 'third', callback});
+        const draw = jest.spyOn(crypto, 'getRandomValues')
+            .mockReturnValueOnce(Uint32Array.of(0xdeadbeef))
+            .mockReturnValueOnce(Uint32Array.of(0xabc))
+            .mockReturnValueOnce(Uint32Array.of(0xabc))
+            .mockReturnValueOnce(Uint32Array.of(0xdef));
+        try {
+            const a = new Pipeline({nodes: [second]});
+            const b = new Pipeline({nodes: [third]});
+            expect(a.label).toBe('00000abc');
+            expect(b.label).toBe('00000def');
+            a.destroy();
+            b.destroy();
+        } finally {
+            draw.mockRestore();
+            named.destroy();
+        }
     });
 
-    describe('when creating a Pipeline', () => {
-        test('it fails when providing zero Nodes', () => {
-            expect(() => {
-                new Pipeline({nodes: []});
-            }).toThrow();
-        });
-
-        test('it fails if you provide duplicate Nodes', () => {
-            const nodeA = new Node({callback});
-            const nodeB = new Node({callback});
-            expect(() => {
-                new Pipeline({nodes: [nodeA, nodeB, nodeA]});
-            }).toThrow();
-
-            nodes.push(nodeA); // 7
-            nodes.push(nodeB); // 8
-        });
-
-        test('it fails if you provide orphaned Nodes', () => {
-            const nodeA = nodes[7];
-            const nodeB = nodes[8];
-            nodeA.linkChild(nodeB);
-
-            let parentMock = jest.spyOn(nodeA, 'isParentOf').mockImplementation(() => {
-                return false;
-            });
-
-            expect(() => {
-                new Pipeline({nodes: [nodeA, nodeB]});
-            }).toThrow();
-
-            parentMock.mockRestore();
-
-            let childMock = jest.spyOn(nodeB, 'isChildOf').mockImplementation(() => {
-                return false;
-            });
-
-            expect(() => {
-                new Pipeline({nodes: [nodeA, nodeB]});
-            }).toThrow();
-
-            childMock.mockRestore();
-            nodeA.unlinkChild(nodeB);
-        });
-
-        test('it fails if no execution nodes are detected', () => {
-            const nodeA = nodes[7];
-            const nodeB = nodes[8];
-            const nodeC = new Node({callback});
-            nodes.push(nodeC);
-
-            // Perfect loop
-            nodeA.linkChild(nodeB);
-            nodeB.linkChild(nodeC);
-            nodeC.linkChild(nodeA);
-
-            expect(() => {
-                new Pipeline({nodes: [nodeA, nodeB, nodeC]});
-            }).toThrow();
-        });
-
-        test('it fails if a loop is detected in the graph', () => {
-            const nodeA = nodes[7];
-            const nodeB = nodes[8];
-            const nodeC = nodes[9];
-            const nodeD = new Node({callback});
-
-            nodeD.linkChild(nodeA);
-
-            expect(() => {
-                new Pipeline({nodes: [nodeA, nodeB, nodeC, nodeD]});
-            }).toThrow();
-
-            // Cleanup
-            nodeA.destroy();
-            nodeB.destroy();
-            nodeC.destroy();
-            nodeD.destroy();
-
-            nodes.splice(nodes.length - 1, 1);
-            nodes.splice(nodes.length - 1, 1);
-            nodes.splice(nodes.length - 1, 1);
-
-            expect(nodes.length).toBe(7);
-        });
-
-        test('it fails if Nodes are connected to Nodes not in the list', () => {
-            // Parent
-            expect(() => {
-                new Pipeline({nodes: [nodes[0], nodes[1], nodes[2], nodes[3], nodes[5], nodes[6]]});
-            }).toThrow();
-
-            // Child
-            expect(() => {
-                new Pipeline({nodes: [nodes[0], nodes[1], nodes[2], nodes[3], nodes[4], nodes[6]]});
-            }).toThrow();
-        });
-
-        test('it succeeds when creating with the valid node array', () => {
-            const p = new Pipeline({nodes});
-            expect(p).toBeInstanceOf(Pipeline);
-            pipeline = p;
-        });
+    test('requires at least one node and rejects repeated nodes', () => {
+        const node = new Node({callback});
+        expect(() => new Pipeline({nodes: []})).toThrow(/At least one Node/);
+        expect(() => new Pipeline({nodes: [node, node]})).toThrow(/duplicate Nodes/);
+        node.destroy();
     });
 
-    describe('when executing the Pipeline', () => {
-        test('before execution, outputs is an empty object', () => {
-            expect(pipeline.outputs).toEqual({});
-        });
-
-        test('execution runs succesfully, with outputs listing an object for every node', () => {
-            expect(() => {
-                pipeline.execute();
-            }).not.toThrow();
-
-            const nodes = pipeline.nodes;
-            for (const node of nodes) {
-                expect(node.hasExecuted).toBeTruthy();
-            }
-
-            expect(pipeline.outputs).toBeInstanceOf(Object);
-            for (const node of pipeline.nodes) {
-                expect(Object.keys(pipeline.outputs)).toContain(node.label);
-                expect(pipeline.outputs[node.label]).toBeInstanceOf(Object);
-            }
-        });
-
-        test('running the exectuion again will do nothing (skips)', () => {
-            expect(() => {
-                pipeline.execute();
-            }).not.toThrow();
-        });
-
-        test('calling reset() will reset all Nodes and clear output data', () => {
-            expect(() => {
-                pipeline.reset();
-            }).not.toThrow();
-
-            for (const node of nodes) {
-                expect(node.hasExecuted).toBeFalsy();
-            }
-
-            expect(pipeline.outputs).toEqual(none);
-        });
-
-        test('executing once more works as expected', () => {
-            expect(() => {
-                pipeline.execute();
-            }).not.toThrow();
-
-            const nodes = pipeline.nodes;
-            for (const node of nodes) {
-                expect(node.hasExecuted).toBeTruthy();
-            }
-
-            expect(pipeline.outputs).toBeInstanceOf(Object);
-            for (const node of pipeline.nodes) {
-                expect(Object.keys(pipeline.outputs)).toContain(node.label);
-                expect(pipeline.outputs[node.label]).toBeInstanceOf(Object);
-            }
-        });
+    test('rejects missing parents and children', () => {
+        const parent = new Node({callback});
+        const child = new Node({callback, parents: [parent]});
+        expect(() => new Pipeline({nodes: [parent]})).toThrow(`Node ${child.label} was not provided`);
+        expect(() => new Pipeline({nodes: [child]})).toThrow(`Node ${parent.label} was not provided`);
+        parent.destroy();
+        child.destroy();
     });
 
-    describe('when creating a second Pipeline', () => {
-        test('it should fail if using nodes in another Pipeline', () => {
-            expect(() => {
-                new Pipeline({nodes});
-            }).toThrow();
-        });
-
-        test('it should work given new Nodes', () => {
-            const n = new Node({callback});
-            const p = new Pipeline({nodes: [n]});
-            expect(p).toBeInstanceOf(Pipeline);
-            p.destroy();
-        });
+    test.each(['parents', 'children'] as const)('rejects a one-sided link in the %s list', side => {
+        const parent = new Node({callback});
+        const child = new Node({callback});
+        const links = side === 'parents' ? child.parents : parent.children;
+        links.push(side === 'parents' ? parent : child);
+        expect(() => new Pipeline({nodes: [parent, child]})).toThrow(/broken .* connection/);
+        links.pop();
+        parent.destroy();
+        child.destroy();
     });
 
-    describe('when destroying a Pipeline', () => {
-        test('it should succeed', () => {
-            expect(() => {
-                pipeline.destroy();
-            }).not.toThrow();
-        });
-
-        test('all nodes should be destroyed', () => {
-            for (const node of nodes) {
-                expect(node.children.length).toBe(0);
-                expect(node.parents.length).toBe(0);
-                expect(node.hasExecuted).toBeFalsy();
-                expect(node.output).toEqual(none);
-            }
-        });
-
-        test('outputs should be set to an empty object', () => {
-            expect(pipeline.outputs).toEqual(none);
-        });
-
-        test('nodes should be an empty array', () => {
-            expect(pipeline.nodes.length).toBe(0);
-        });
+    test.each(['rootless', 'reachable', 'disconnected'])('rejects a %s cycle at construction', shape => {
+        const a = new Node({callback});
+        const b = new Node({callback, parents: [a]});
+        b.linkChild(a);
+        const nodes = [a, b];
+        if (shape !== 'rootless') {
+            const root = new Node({callback});
+            if (shape === 'reachable') root.linkChild(a);
+            nodes.unshift(root);
+        }
+        const expected = shape === 'rootless' ? /No exec/ : /Loop detected/;
+        expect(() => new Pipeline({nodes})).toThrow(expected);
+        for (const node of nodes) node.destroy();
     });
 
-    describe('when creating a Pipeline with Globals', () => {
-        let node: Node;
+    test('independent pipelines can coexist but cannot share a node', () => {
+        const first = new Node({callback});
+        const pipeline = new Pipeline({nodes: [first]});
+        expect(() => new Pipeline({nodes: [first]})).toThrow(/single Pipeline/);
+        const other = new Pipeline({nodes: [new Node({callback})]});
+        pipeline.destroy();
+        other.destroy();
+    });
 
-        beforeAll(() => {
-            node = new Node({
-                label: 'custom',
-                callback: params => {
-                    return {...params};
-                },
-            });
-        });
+    test('executes every component once per reset and collects outputs by label', () => {
+        const globals = {exposure: 2};
+        const source = new Node({label: 'source', callback: params => ({gain: params.exposure})});
+        const draw = new Node({label: 'draw', parents: [source], callback: params => ({pixel: params.gain * 4})});
+        const separate = new Node({label: 'separate', callback: () => null});
+        const pipeline = new Pipeline({nodes: [draw, separate, source], globals});
+        const executeSource = jest.spyOn(source, 'execute');
+        const outputs = {source: {gain: 2}, draw: {pixel: 8}, separate: {}};
 
-        afterAll(() => {
-            pipeline.destroy();
-        });
+        expect(pipeline.globals).toEqual(globals);
+        expect(pipeline.outputs).toEqual({});
+        pipeline.execute();
+        expect(pipeline.hasExecuted).toBe(true);
+        expect(pipeline.outputs).toEqual(outputs);
+        expect(separate.hasExecuted).toBe(true);
+        pipeline.execute();
+        expect(executeSource).toHaveBeenCalledTimes(1);
+        pipeline.reset();
+        expect(pipeline.hasExecuted).toBe(false);
+        expect(pipeline.outputs).toEqual({});
+        for (const node of pipeline.nodes) expect(node.hasExecuted).toBe(false);
+        pipeline.execute();
+        expect(executeSource).toHaveBeenCalledTimes(2);
+        expect(pipeline.outputs).toEqual(outputs);
 
-        test('the globals are accepted and set', () => {
-            expect(() => {
-                pipeline = new Pipeline({nodes: [node], globals});
-            }).not.toThrow();
-            expect(pipeline.globals).toEqual(globals);
-        });
-
-        test('executing the Pipeline with a Node the returns the globals works', () => {
-            expect(() => {
-                pipeline.execute();
-            }).not.toThrow();
-            expect(pipeline.outputs['custom']).toEqual(globals);
-        });
+        pipeline.destroy();
+        expect(pipeline.nodes).toHaveLength(0);
+        expect(pipeline.outputs).toEqual({});
+        expect(source.children).toHaveLength(0);
+        expect(draw.parents).toHaveLength(0);
+        for (const node of [source, draw, separate]) {
+            expect(node.hasExecuted).toBe(false);
+            expect(node.output).toEqual({});
+        }
     });
 });

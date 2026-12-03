@@ -1,16 +1,22 @@
 import {Seed} from '../types';
-import {PRNG, PRNG_TYPE, SFC32, SFC64, SFC128} from './prng';
+import {SFC32} from './prng';
 
 export interface RandomParams {
     seed?: Seed;
-    prng?: PRNG_TYPE;
 }
 
 export class Random {
-    private prng: PRNG;
+    private prng: SFC32;
 
     constructor(params: RandomParams) {
-        const seed = params.seed ?? Random.generateHashSeed();
+        if (arguments.length !== 1 || params === null || typeof params !== 'object' || Array.isArray(params)) {
+            throw new TypeError('Random requires one options object with an optional seed');
+        }
+        if ('prng' in params) throw new TypeError('Random no longer accepts the prng option. Use new Random({seed}).');
+        for (const option of Reflect.ownKeys(params)) {
+            if (option !== 'seed') throw new TypeError(`Unknown Random option ${String(option)}`);
+        }
+        const {seed = Random.generateHashSeed()} = params;
 
         let hash = 0;
         if (typeof seed === 'string') {
@@ -20,20 +26,11 @@ export class Random {
             }
         } else if (typeof seed === 'number') {
             hash = seed;
+        } else {
+            throw new TypeError('Random seed must be a string or number');
         }
 
-        switch (params.prng) {
-            case 'sfc64':
-                this.prng = new SFC64(hash);
-                break;
-            case 'sfc128':
-                this.prng = new SFC128(hash);
-                break;
-            case 'sfc32':
-            default:
-                this.prng = new SFC32(hash);
-                break;
-        }
+        this.prng = new SFC32(hash);
     }
 
     // Return a random number

@@ -1,3 +1,5 @@
+import type {Reporter} from '../core/engine.interface';
+
 function formatElapsedTime(elapsedTime: number) {
     const totalSeconds = Math.floor(elapsedTime / 1000);
     const hours = Math.floor(totalSeconds / 3600);
@@ -6,19 +8,16 @@ function formatElapsedTime(elapsedTime: number) {
     return [hours.toString().padStart(2, '0'), minutes.toString().padStart(2, '0'), seconds.toString().padStart(2, '0')].join(':');
 }
 
-export function logSampleProgress(sample: number, samples: number, elapsedTime: number) {
-    let numDigits = `${samples}`.length;
-    let samplePadded = sample.toString().padStart(numDigits, ' ');
-    let percentDone = Math.floor(((sample - 1) / samples) * 100);
-    let timeSoFar = formatElapsedTime(elapsedTime);
-    console.log(`Render > Sample: ${sample} / ${samples} | ${timeSoFar} | ${percentDone}%`);
-}
-
-export function logFrameFPS(frame: number, fps: number) {
-    console.log(`FPS: ${fps}, Frame: ${frame}`);
-}
-
-export function logRenderTime(label: string, elapsedTime: number) {
-    const formattedTime = formatElapsedTime(elapsedTime);
-    console.log(`${label}${formattedTime}`);
-}
+export const consoleReporter = {
+    onTickEnd(info) {
+        if (info.renderMethod === 'realtime') {
+            console.log(`FPS: ${info.fps}, Frame: ${info.frame}`);
+        } else if (info.samples !== Infinity) {
+            const percent = Math.floor((info.sample / info.samples) * 100);
+            console.log(`Render > Sample: ${info.sample} / ${info.samples} | ${formatElapsedTime(info.durationMs)} | ${percent}%`);
+        }
+    },
+    onExportComplete({durationMs}) {
+        console.log(`Render > Total Time: ${formatElapsedTime(durationMs)}`);
+    },
+} satisfies Reporter;

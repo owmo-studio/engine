@@ -1,4 +1,5 @@
 import {Registrar} from '../helpers/registrar';
+import {Utils} from '../helpers/utils';
 import {Callback} from '../core/engine.interface';
 
 export interface NodeParams {
@@ -7,8 +8,6 @@ export interface NodeParams {
     children?: Array<Node>;
     callback: Callback;
 }
-
-let i = 0;
 
 class NodeRegistrar extends Registrar {
     static #instance: NodeRegistrar;
@@ -21,12 +20,19 @@ class NodeRegistrar extends Registrar {
         }
         return NodeRegistrar.#instance;
     }
+
+    registerLabel(label?: string): string {
+        const name = label ?? Utils.generateUniqueLabel(candidate => this.records.includes(candidate));
+        if (!this.register(name)) throw new Error(`Node ${name} has already been created (must have unique label)`);
+        return name;
+    }
 }
 
 export class Node {
     label: string;
 
     private callback: Callback;
+    #destroyed = false;
 
     #parents: Array<Node> = [];
     get parents() {
@@ -49,11 +55,14 @@ export class Node {
     }
 
     constructor({label, callback, parents = [], children = []}: NodeParams) {
-        this.label = label ?? `node_${i}`;
-        if (!NodeRegistrar.instance.register(this.label)) {
-            throw new Error(`Node ${label} has already been created (must have unique label)`);
+        if (new Set(parents).size !== parents.length) {
+            throw new Error('A node cannot list the same parent twice');
         }
-        i++;
+        if (new Set(children).size !== children.length) {
+            throw new Error('A node cannot list the same child twice');
+        }
+
+        this.label = NodeRegistrar.instance.registerLabel(label);
 
         for (const parent of parents) this.linkParent(parent);
         for (const child of children) this.linkChild(child);
@@ -157,9 +166,11 @@ export class Node {
     }
 
     destroy() {
+        if (this.#destroyed) return;
+        this.#destroyed = true;
         NodeRegistrar.instance.delist(this.label);
-        for (const parent of this.#parents) this.unlinkParent(parent);
-        for (const child of this.#children) this.unlinkChild(child);
+        for (const parent of [...this.#parents]) this.unlinkParent(parent);
+        for (const child of [...this.#children]) this.unlinkChild(child);
         this.callback = () => {
             return {};
         };

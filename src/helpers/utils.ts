@@ -54,8 +54,18 @@ function hasDuplicateObjects(arr: any[]): boolean {
     return false;
 }
 
+function generateUniqueLabel(isTaken: (label: string) => boolean): string {
+    let label: string;
+    do {
+        const [word] = crypto.getRandomValues(new Uint32Array(1));
+        label = word.toString(16).padStart(8, '0');
+    } while (isTaken(label));
+    return label;
+}
+
 export const Utils = {
     debounce,
     deepEqual,
     hasDuplicateObjects,
+    generateUniqueLabel,
 };

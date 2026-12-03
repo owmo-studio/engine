@@ -3,13 +3,11 @@ import {Utils} from '../helpers/utils';
 import {Registrar} from '../helpers/registrar';
 import {FrameData} from '../core/engine.interface';
 
-export interface PipelieneParams {
+export interface PipelineParams {
     label?: string;
     nodes: Array<Node>;
     globals?: {[key: string]: any};
 }
-
-let i = 0;
 
 class PipelineRegistrar extends Registrar {
     static #instance: PipelineRegistrar;
@@ -52,14 +50,14 @@ export class Pipeline {
 
     private execNodes: Array<Node> = [];
 
-    constructor({label, nodes = [], globals}: PipelieneParams) {
-        this.#label = label ?? `pipeline_${i}`;
+    constructor({label, nodes = [], globals}: PipelineParams) {
         this.#globals = globals ?? {};
         for (const node of nodes) this.#nodes.push(node);
         this.validate();
-        i++;
 
-        PipelineRegistrar.instance.register(this);
+        const registrar = PipelineRegistrar.instance;
+        this.#label = label ?? Utils.generateUniqueLabel(candidate => registrar.records.some(pipeline => pipeline.label === candidate));
+        registrar.register(this);
     }
 
     private validate() {
@@ -81,12 +79,12 @@ export class Pipeline {
         // No orphans (children != parents) or links outside the pipeline's nodes
         for (const node of this.#nodes) {
             for (const parent of node.parents) {
-                if (!parent.isParentOf(node)) throw Error(`Nodes ${node.label} and ${parent.label} have a broken Parent/Child connection`);
+                if (!parent.children.includes(node)) throw Error(`Nodes ${node.label} and ${parent.label} have a broken Parent/Child connection`);
                 if (!this.#nodes.includes(parent)) throw Error(`Node ${parent.label} was not provided to the Pipeline to execute`);
             }
 
             for (const child of node.children) {
-                if (!child.isChildOf(node)) throw Error(`Nodes ${node.label} and ${child.label} have a broken Child/Parent connection`);
+                if (!child.parents.includes(node)) throw Error(`Nodes ${node.label} and ${child.label} have a broken Child/Parent connection`);
                 if (!this.#nodes.includes(child)) throw Error(`Node ${child.label} was not provided to the Pipeline to execute`);
             }
         }
@@ -97,43 +95,18 @@ export class Pipeline {
         }
         if (this.execNodes.length === 0) throw Error('No executatio Node detected!');
 
-        // No looping graphs
-        let loopDetected = false;
-        for (const node of this.execNodes) {
-            const visited = new Set();
-            const recursionStack = new Set();
+        const visiting = new Set<Node>();
+        const visited = new Set<Node>();
+        const visit = (node: Node): void => {
+            if (visited.has(node)) return;
+            if (visiting.has(node)) throw Error('Loop detected in Nodes');
 
-            const depthFirstSearch = (node: Node) => {
-                if (recursionStack.has(node)) {
-                    return true;
-                }
-
-                if (visited.has(node)) {
-                    return false;
-                }
-
-                visited.add(node);
-                recursionStack.add(node);
-
-                for (const child of node.children) {
-                    if (depthFirstSearch(child)) {
-                        return true;
-                    }
-                }
-
-                recursionStack.delete(node);
-                return false;
-            };
-
-            for (const child of node.children) {
-                if (depthFirstSearch(child)) {
-                    loopDetected = true;
-                }
-                if (loopDetected) break;
-            }
-            if (loopDetected) break;
-        }
-        if (loopDetected) throw Error('Loop detected in Nodes');
+            visiting.add(node);
+            for (const child of node.children) visit(child);
+            visiting.delete(node);
+            visited.add(node);
+        };
+        for (const node of this.#nodes) visit(node);
     }
 
     reset() {

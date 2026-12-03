@@ -5,17 +5,57 @@ import {ConfigManager} from '../managers/config-manager';
 import {EntityManager} from '../managers/entity-manager';
 import {InputsHandler} from '../interaction/inputs-handler';
 
-import {Resolution, FrameData, Configuration} from './engine.interface';
+import type {Resolution, FrameData, Configuration, EngineOptions, EngineState, Reporter} from './engine.interface';
 
 import * as ERR from './engine.errors';
 import {createFPSCalculator} from '../helpers/fps';
-import {logFrameFPS, logRenderTime, logSampleProgress} from '../helpers/logging';
 
 type Phase = 'new' | 'ready' | 'starting' | 'waiting' | 'drawing' | 'exporting' | 'destroyed';
 type Outcome = 'done' | 'cancelled' | 'error';
 
+// HTML canvas width and height properties can reflect values through 2^31 - 1.
+const MAX_CANVAS_DIMENSION = 2 ** 31 - 1;
+
+function isValidCanvasDimension(pixels: number) {
+    return pixels >= 1 && pixels <= MAX_CANVAS_DIMENSION;
+}
+
 class Engine {
-    constructor() {}
+    private readonly reporter?: Reporter;
+    readonly #state: EngineState;
+
+    get state() {
+        return this.#state;
+    }
+
+    constructor({reporter}: EngineOptions = {}) {
+        this.reporter = reporter;
+        const engine = this;
+        this.#state = Object.freeze({
+            isHeadless: typeof navigator !== 'undefined' && /\bHeadlessChrome\b/.test(navigator.userAgent),
+            get isFullscreen() {
+                return typeof document !== 'undefined' && Boolean(
+                    document.fullscreenElement ||
+                    (document as any).mozFullScreenElement ||
+                    (document as any).webkitFullscreenElement ||
+                    (document as any).msFullscreenElement
+                );
+            },
+            get phase(): EngineState['phase'] {
+                switch (engine.phase) {
+                    case 'new':
+                    case 'ready':
+                    case 'destroyed':
+                        return engine.phase;
+                    default:
+                        return 'running';
+                }
+            },
+            get renderMethod() { return engine.#config?.renderMethod; },
+            get seed() { return engine.#config?.seed; },
+            get resolution() { return engine.#resolution; },
+        });
+    }
 
     #canvas!: HTMLCanvasElement;
     get canvas() {
@@ -23,26 +63,19 @@ class Engine {
     }
 
     #resolution!: Resolution;
-    get resolution() {
-        return this.#resolution;
-    }
 
     entityManager!: EntityManager;
     inputsHandler!: InputsHandler;
 
-    #config!: ConfigManager;
+    #config!: Readonly<ConfigManager>;
 
     get config() {
         return this.#config;
     }
 
-    get seed() {
-        return this.#config.seed;
-    }
-
     private readonly calculateFPS = createFPSCalculator();
     private clock!: Clock;
-    private timer!: Clock;
+    private runStartedAt = 0;
     private frameData: FrameData = {
         deltaTime: 0,
         elapsedTime: 0,
@@ -63,57 +96,50 @@ class Engine {
 
     private canProcess = () => this.requested !== 'cancelled';
 
-    async init(params?: Configuration) {
+    async init(...args: [] | [params: Configuration]) {
         if (this.phase === 'destroyed') throw new Error(ERR.IS_DESTROYED);
         if (this.phase !== 'new') throw new Error(ERR.IS_INITIALIZED);
         try {
-            this.initialize(params);
+            this.initialize(args.length ? args[0] : {});
             this.phase = 'ready';
         } catch (error) {
             this.finalize('error', [error]);
         }
     }
 
-    private initialize(params?: Configuration) {
-        this.#config = new ConfigManager(params ?? {});
+    private initialize(params: Configuration) {
+        const config = Object.freeze(new ConfigManager(params));
 
-        const {renderMethod, framerate, frame, samples} = this.#config;
-        if (renderMethod === 'offline') {
-            if (!Number.isInteger(frame)) throw Error(ERR.MUST_BE_INT.replace('%s', 'frame'));
-            if (!Number.isSafeInteger(samples) || samples <= 0) throw Error('samples must be a positive safe integer');
-            if (!Number.isFinite(framerate) || framerate <= 0) throw Error('framerate must be a finite positive number');
-        }
-
+        const {renderMethod, framerate, frame} = config;
         this.clock = new Clock();
-        if (renderMethod === 'offline') this.clock.setInitialElapsedTime((1000 / framerate) * frame);
-        this.timer = new Clock();
+        if (renderMethod === 'offline') {
+            const elapsedTime = frame === 0 ? 0 : (1000 / framerate) * frame;
+            if (!Number.isFinite(elapsedTime)) {
+                throw new Error(`Offline timestamp must be finite for frame ${frame} at ${framerate} fps.`);
+            }
+            this.clock.setInitialElapsedTime(elapsedTime);
+        }
         this.inputsHandler = new InputsHandler({target: window}, this.canProcess);
         this.entityManager = new EntityManager(this.canProcess);
 
         this.style = document.createElement('style');
-        this.style.innerHTML = `*{margin:0;padding:0;overflow:clip;background:#000;height:100%;}body{display:flex;justify-content:center;align-items:center;}${this.#config.css ?? ''}`;
+        this.style.innerHTML = `*{margin:0;padding:0;overflow:clip;background:#000;height:100%;}body{display:flex;justify-content:center;align-items:center;}${config.css ?? ''}`;
         document.body.appendChild(this.style);
 
         if (renderMethod === 'realtime') {
             this.handleResize = Utils.debounce(() => {
                 this.needsResize = true;
-            }, this.#config.debounceResizeMs);
+            }, config.debounceResizeMs);
             window.addEventListener('resize', this.handleResize);
         }
 
-        this.#canvas = this.#config.canvas;
-
-        this.#resolution = {
-            width: this.#config.width,
-            height: this.#config.height,
-            devicePixelRatio: this.#config.devicePixelRatio,
-            aspectRatio: this.#config.aspectRatio,
-        };
-
-        this.sizeCanvas();
+        this.#canvas = config.canvas;
+        const resolution = this.sizeCanvas(config);
         document.body.appendChild(this.#canvas);
         // Replace the previous render's CSS only after this canvas has initialized successfully.
         releaseCanvasStyle(this.#canvas);
+        this.#resolution = resolution;
+        this.#config = config;
     }
 
     export: () => Promise<void> = async () => {};
@@ -126,12 +152,10 @@ class Engine {
             this.completion = {resolve, reject};
             this.phase = 'starting';
             try {
+                this.runStartedAt = Clock.now();
                 this.needsResize = true;
                 this.entityManager.start();
-                if (this.canProcess()) {
-                    if (this.#config.renderMethod === 'realtime') this.clock.start();
-                    this.timer.start();
-                }
+                if (this.canProcess() && this.#config.renderMethod === 'realtime') this.clock.start();
                 this.advance();
             } catch (error) {
                 this.finalize('error', [error]);
@@ -178,10 +202,10 @@ class Engine {
         this.phase = 'drawing';
         try {
             this.clock.tick();
-            this.timer.tick();
-            if (this.needsResize) {
+            this.entityManager.processRemovals();
+            if (this.canProcess() && this.needsResize) {
                 this.needsResize = false;
-                if (this.#config.renderMethod === 'realtime') this.sizeCanvas();
+                if (this.#config.renderMethod === 'realtime') this.#resolution = this.sizeCanvas(this.#config);
                 this.entityManager.resize(this.#resolution);
             }
             if (this.canProcess()) this.update();
@@ -189,6 +213,14 @@ class Engine {
             if (this.canProcess()) this.entityManager.execute(this.frameData);
             if (this.canProcess()) this.entityManager.finish();
             this.hasCompletedFrame = this.canProcess();
+            if (this.hasCompletedFrame && this.reporter?.onTickEnd) {
+                const {frame, fps, sample} = this.frameData;
+                const {renderMethod, samples} = this.#config;
+                const durationMs = Clock.now() - this.runStartedAt;
+                this.reporter.onTickEnd(
+                    renderMethod === 'realtime' ? {renderMethod, frame, fps, durationMs} : {renderMethod, frame, sample, samples, durationMs},
+                );
+            }
             this.advance();
         } catch (error) {
             this.finalize('error', [error]);
@@ -207,10 +239,7 @@ class Engine {
         try {
             this.cancelFrame();
             await this.export();
-            if (this.#config.logRenderInfo) {
-                this.timer.tick();
-                logRenderTime('Render > Total Time: ', this.timer.elapsed);
-            }
+            this.reporter?.onExportComplete?.({durationMs: Clock.now() - this.runStartedAt});
         } catch (error) {
             this.finalize('error', [error]);
             return;
@@ -218,13 +247,12 @@ class Engine {
         this.finalize('done');
     }
 
-    private sizeCanvas() {
-        const {fitMode, canvasPadding} = this.#config;
-        const devicePixelRatio = fitMode === 'exact' ? this.#config.devicePixelRatio : this.#resolution.devicePixelRatio;
-        let width = fitMode === 'exact' ? this.#config.width : window.innerWidth;
-        let height = fitMode === 'exact' ? this.#config.height : window.innerHeight;
+    private sizeCanvas(config: Readonly<ConfigManager>): Resolution {
+        const {fitMode, canvasPadding, devicePixelRatio} = config;
+        let width = fitMode === 'exact' ? config.width : window.innerWidth;
+        let height = fitMode === 'exact' ? config.height : window.innerHeight;
         if (fitMode === 'aspect') {
-            const aspect = this.#resolution.aspectRatio;
+            const aspect = config.aspectRatio;
             if (height * aspect < width) width = height * aspect;
             else height = width / aspect;
         }
@@ -234,6 +262,9 @@ class Engine {
         const padding = fitMode !== 'exact' && canvasPadding > 0 && canvasPadding <= 0.5 ? Math.min(scaledWidth, scaledHeight) * canvasPadding : 0;
         const pixelWidth = Math.trunc(scaledWidth - padding);
         const pixelHeight = Math.trunc(scaledHeight - padding);
+        if (!isValidCanvasDimension(pixelWidth) || !isValidCanvasDimension(pixelHeight)) {
+            throw new Error(`Invalid drawing-buffer size ${pixelWidth} x ${pixelHeight}. Each dimension must be between 1 and ${MAX_CANVAS_DIMENSION} pixels.`);
+        }
 
         // Assigning a canvas dimension resets its backing buffer, even when the value is unchanged.
         if (this.#canvas.width !== pixelWidth) this.#canvas.width = pixelWidth;
@@ -241,25 +272,13 @@ class Engine {
         this.#canvas.style.width = width + 'px';
         this.#canvas.style.height = height + 'px';
 
-        this.#resolution.width = this.#canvas.width;
-        this.#resolution.height = this.#canvas.height;
-        this.#resolution.aspectRatio = width / height;
-        this.#resolution.devicePixelRatio = devicePixelRatio;
-    }
-
-    isFullscreen() {
-        return (
-            !document.fullscreenElement &&
-            !(document as any).mozFullScreenElement &&
-            !(document as any).webkitFullscreenElement &&
-            !(document as any).msFullscreenElement
-        );
+        return Object.freeze({width: this.#canvas.width, height: this.#canvas.height, aspectRatio: width / height, devicePixelRatio});
     }
 
     toggleFullscreen() {
         if (!this.#config.canToggleFullscreen) return;
 
-        if (this.isFullscreen()) {
+        if (!this.state.isFullscreen) {
             if (document.documentElement.requestFullscreen) {
                 document.documentElement.requestFullscreen();
             } else if ((document.documentElement as any).msRequestFullscreen) {
@@ -287,25 +306,17 @@ class Engine {
             ...this.frameData,
             deltaTime: this.clock.delta,
             elapsedTime: this.clock.elapsed,
-            resolution: this.resolution,
+            resolution: this.#resolution,
         };
 
         if (this.#config.renderMethod === 'realtime') {
             this.frameData.frame++;
             this.frameData.fps = this.calculateFPS(this.frameData.deltaTime);
-
-            if (this.#config.logRenderInfo) {
-                logFrameFPS(this.frameData.frame, this.frameData.fps);
-            }
         }
 
         if (this.#config.renderMethod === 'offline') {
             this.frameData.sample++;
             this.frameData.frame = this.#config.frame;
-
-            if (this.#config.logRenderInfo) {
-                logSampleProgress(this.frameData.sample, this.#config.samples, this.timer.elapsed);
-            }
 
             if (this.frameData.sample >= this.#config.samples) {
                 this.finishAndExport();
@@ -337,7 +348,6 @@ class Engine {
             () => this.entityManager?.destroy(),
             () => this.inputsHandler?.destroy(),
             () => this.clock?.destroy(),
-            () => this.timer?.destroy(),
             () => {
                 if (initialized && !this.#config.keepCanvasOnDestroy) this.#canvas.remove();
             },

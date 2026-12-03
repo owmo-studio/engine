@@ -1,4 +1,4 @@
-import {Clock, Engine} from '../src';
+import {Clock, Engine, type RenderMethod} from '../src';
 
 describe('Engine rendering', () => {
     let engine: Engine;
@@ -20,7 +20,7 @@ describe('Engine rendering', () => {
         [1.5, 2851, 1620],
     ])('exact sizing uses the requested CSS dimensions at pixel ratio %s', async (devicePixelRatio, width, height) => {
         await engine.init({fitMode: 'exact', width: 1901, height: 1080, devicePixelRatio});
-        expect(engine.resolution).toMatchObject({width, height, devicePixelRatio});
+        expect(engine.state.resolution).toMatchObject({width, height, devicePixelRatio});
         expect([engine.canvas.width, engine.canvas.height]).toEqual([width, height]);
         expect([engine.canvas.style.width, engine.canvas.style.height]).toEqual(['1901px', '1080px']);
 
@@ -30,20 +30,45 @@ describe('Engine rendering', () => {
         engine.entityManager.register({resize});
         const run = engine.run();
         jest.advanceTimersToNextTimer();
-        expect(resize).toHaveBeenCalledWith(engine.resolution);
+        expect(resize).toHaveBeenCalledWith(engine.state.resolution);
         expect(writeWidth).not.toHaveBeenCalled();
         expect(writeHeight).not.toHaveBeenCalled();
 
-        engine.config.height = 800;
-        window.dispatchEvent(new Event('resize'));
-        jest.advanceTimersByTime(0);
+        resizeWindow(800, 600);
         jest.advanceTimersToNextTimer();
         expect(writeWidth).not.toHaveBeenCalled();
-        expect(writeHeight).toHaveBeenCalledTimes(1);
-        expect(engine.resolution.height).toBe(800 * devicePixelRatio);
-        expect(engine.canvas.height).toBe(engine.resolution.height);
+        expect(writeHeight).not.toHaveBeenCalled();
+        expect(engine.state.resolution?.height).toBe(height);
+        expect(engine.canvas.height).toBe(engine.state.resolution?.height);
         engine.shutdown();
         await run;
+    });
+
+    test('half a CSS pixel at pixel ratio two produces a one-pixel drawing buffer', async () => {
+        await engine.init({fitMode: 'exact', width: 0.5, height: 0.5, devicePixelRatio: 2});
+        expect([engine.canvas.width, engine.canvas.height]).toEqual([1, 1]);
+    });
+
+    test('accepts the largest representable canvas dimension', async () => {
+        // Observe the requested dimension without allocating a backing buffer.
+        const writeWidth = jest.spyOn(HTMLCanvasElement.prototype, 'width', 'set').mockImplementation(() => {});
+        await engine.init({fitMode: 'exact', width: 2 ** 31 - 1, height: 1, devicePixelRatio: 1});
+        expect(writeWidth).toHaveBeenCalledWith(2 ** 31 - 1);
+    });
+
+    test.each([
+        [1, 100, 0.5, '0 x 50'],
+        [100, 1, 0.5, '50 x 0'],
+        [100, Number.MAX_VALUE, 2, '200 x Infinity'],
+        [2 ** 31, 1, 1, '2147483648 x 1'],
+        [2 ** 32, 1, 1, '4294967296 x 1'],
+        [1, 2 ** 30, 2, '2 x 2147483648'],
+    ] as const)('rejects CSS size %s x %s at pixel ratio %s before writing either axis', async (width, height, devicePixelRatio, result) => {
+        const writeWidth = jest.spyOn(HTMLCanvasElement.prototype, 'width', 'set');
+        const writeHeight = jest.spyOn(HTMLCanvasElement.prototype, 'height', 'set');
+        await expect(engine.init({fitMode: 'exact', width, height, devicePixelRatio})).rejects.toThrow(`Invalid drawing-buffer size ${result}`);
+        expect(writeWidth).not.toHaveBeenCalled();
+        expect(writeHeight).not.toHaveBeenCalled();
     });
 
     test('aspect fit with padding reports the integer canvas dimensions', async () => {
@@ -51,10 +76,10 @@ describe('Engine rendering', () => {
         const cssWidth = Math.min(window.innerWidth, window.innerHeight * 1.5);
         const cssHeight = cssWidth / 1.5;
         const padding = cssHeight * 0.5 * 0.1;
-        expect(engine.resolution.width).toBe(Math.trunc(cssWidth * 0.5 - padding));
-        expect(engine.resolution.height).toBe(Math.trunc(cssHeight * 0.5 - padding));
-        expect(engine.canvas.width).toBe(engine.resolution.width);
-        expect(engine.canvas.height).toBe(engine.resolution.height);
+        expect(engine.state.resolution?.width).toBe(Math.trunc(cssWidth * 0.5 - padding));
+        expect(engine.state.resolution?.height).toBe(Math.trunc(cssHeight * 0.5 - padding));
+        expect(engine.canvas.width).toBe(engine.state.resolution?.width);
+        expect(engine.canvas.height).toBe(engine.state.resolution?.height);
     });
 
     function resizeWindow(width: number, height: number) {
@@ -67,12 +92,12 @@ describe('Engine rendering', () => {
     test.each(['fill', 'aspect', 'exact'] as const)('offline %s keeps the init size through export and notifies entities once', async fitMode => {
         resizeWindow(800, 600);
         await engine.init({renderMethod: 'offline', fitMode, aspectRatio: 1, samples: 2, devicePixelRatio: 0.5});
-        const initial = {...engine.resolution};
+        const initial = {...engine.state.resolution};
         const widthWrites = jest.spyOn(HTMLCanvasElement.prototype, 'width', 'set');
         const heightWrites = jest.spyOn(HTMLCanvasElement.prototype, 'height', 'set');
         const events: string[] = [];
         const checkSize = () => {
-            expect(engine.resolution).toEqual(initial);
+            expect(engine.state.resolution).toEqual(initial);
             expect([engine.canvas.width, engine.canvas.height]).toEqual([initial.width, initial.height]);
         };
         engine.entityManager.register({
@@ -103,6 +128,7 @@ describe('Engine rendering', () => {
     });
 
     test('realtime fill reads the viewport on the first frame and on later window resize events', async () => {
+        const state = engine.state;
         resizeWindow(800, 600);
         await engine.init({renderMethod: 'realtime', fitMode: 'fill', devicePixelRatio: 1});
         const sizes: number[][] = [];
@@ -110,15 +136,229 @@ describe('Engine rendering', () => {
         resizeWindow(640, 480);
         const run = engine.run();
         jest.advanceTimersToNextTimer();
+        const writeWidth = jest.spyOn(HTMLCanvasElement.prototype, 'width', 'set');
+        const writeHeight = jest.spyOn(HTMLCanvasElement.prototype, 'height', 'set');
+        resizeWindow(640, 240);
+        jest.advanceTimersToNextTimer();
         resizeWindow(320, 240);
         jest.advanceTimersToNextTimer();
-        expect(sizes).toEqual([[640, 480], [320, 240]]);
+        expect(sizes).toEqual([[640, 480], [640, 240], [320, 240]]);
+        expect(writeWidth.mock.calls).toEqual([[320]]);
+        expect(writeHeight.mock.calls).toEqual([[240]]);
+        expect(engine.state).toBe(state);
+        expect(Object.isFrozen(state)).toBe(true);
+        expect(Object.isFrozen(state.resolution)).toBe(true);
+        expect(state.resolution).toMatchObject({width: 320, height: 240});
         expect([engine.canvas.width, engine.canvas.height]).toEqual([320, 240]);
         engine.shutdown();
         await run;
     });
 
-    test.each([NaN, Infinity, -1, 0, 1.5, Number.MAX_SAFE_INTEGER + 1])('rejects offline sample count %s during init', async samples => {
+    test.each([
+        [1, '7 x 0'],
+        [2 ** 31 + 4, '4 x 2147483648'],
+    ] as const)('resizing to viewport height %s rejects the run before writing either axis', async (height, result) => {
+        resizeWindow(4, 2);
+        await engine.init({fitMode: 'fill', canvasPadding: 0.5, devicePixelRatio: 1});
+        const run = engine.run();
+        jest.advanceTimersToNextTimer();
+        expect([engine.canvas.width, engine.canvas.height]).toEqual([3, 1]);
+
+        const writeWidth = jest.spyOn(HTMLCanvasElement.prototype, 'width', 'set');
+        const writeHeight = jest.spyOn(HTMLCanvasElement.prototype, 'height', 'set');
+        resizeWindow(8, height);
+        jest.advanceTimersToNextTimer();
+        await expect(run).rejects.toThrow(`Invalid drawing-buffer size ${result}`);
+        expect(writeWidth).not.toHaveBeenCalled();
+        expect(writeHeight).not.toHaveBeenCalled();
+    });
+
+    describe('render configuration sources', () => {
+        const originalUrl = window.location.href;
+
+        function setUrlConfig(config: unknown) {
+            const url = new URL(originalUrl);
+            url.searchParams.set('config', JSON.stringify(config));
+            window.history.replaceState(null, '', url);
+        }
+
+        afterEach(() => window.history.replaceState(null, '', originalUrl));
+
+        test.each([null, 'abc', 0, false, ['ink'], undefined])('rejects %p as the artwork config', async value => {
+            setUrlConfig({});
+            // @ts-expect-error Exercise invalid arguments from JavaScript callers.
+            await expect(engine.init(value)).rejects.toThrow(/artwork config.*object/i);
+        });
+
+        test.each([null, 'abc', 0, false, ['ink']])('rejects %p as the URL config', async value => {
+            setUrlConfig(value);
+            await expect(engine.init({})).rejects.toThrow(/URL config.*object/i);
+        });
+
+        test('rejects an empty config query parameter', async () => {
+            window.history.replaceState(null, '', '?config=');
+            await expect(engine.init()).rejects.toThrow(/URL config.*JSON object/i);
+        });
+
+        test('accepts empty artwork and URL config objects', async () => {
+            setUrlConfig({});
+            await engine.init({});
+            expect(engine.config.renderMethod).toBe('realtime');
+        });
+
+        test('freezes the resolved config and leaves the artwork canvas usable', async () => {
+            setUrlConfig({samples: 8});
+            const canvas = document.createElement('canvas');
+            await engine.init({samples: 1, canvas});
+            expect(Object.isFrozen(engine.config)).toBe(true);
+            expect(() => {
+                // @ts-expect-error JavaScript callers also cannot change the resolved sample limit.
+                engine.config.samples = Infinity;
+            }).toThrow(TypeError);
+            expect(engine.config.samples).toBe(8);
+            engine.config.canvas.width = 64;
+            expect(canvas.width).toBe(64);
+        });
+
+        test.each([
+            ['offine', undefined, 'artwork'],
+            ['offline', 'offine', 'URL'],
+            ['offine', 'offline', 'artwork'],
+            [null, 'realtime', 'artwork'],
+            ['realtime', 1, 'URL'],
+        ] as const)('rejects artwork %p and URL %p when the %s value is invalid', async (artwork, url, source) => {
+            if (url !== undefined) setUrlConfig({renderMethod: url});
+            const requestFrame = jest.spyOn(window, 'requestAnimationFrame');
+            const invalid = source === 'artwork' ? artwork : url;
+            const message = `Invalid renderMethod ${JSON.stringify(invalid)} in ${source} config. Expected "offline" or "realtime".`;
+
+            await expect(engine.init({renderMethod: artwork as RenderMethod})).rejects.toThrow(message);
+            expect(window.parent.postMessage).toHaveBeenCalledWith({type: 'status', data: 'error', message}, '*');
+            expect(requestFrame).not.toHaveBeenCalled();
+        });
+
+        test.each([
+            ['fitMode', 'stretch', 'fill'],
+            ['seed', Infinity, '001'],
+            ['css', false, ''],
+            ['width', 0, 1],
+            ['height', '1', 1],
+            ['aspectRatio', -1, 1],
+            ['devicePixelRatio', NaN, 1],
+            ['canvasPadding', 0.51, 0.5],
+            ['canToggleFullscreen', 1, true],
+            ['keepCanvasOnDestroy', 'false', false],
+            ['debounceResizeMs', Infinity, 0],
+            ['frame', Number.MAX_SAFE_INTEGER + 1, 0],
+            ['samples', 0, 1],
+            ['framerate', '30', 30],
+        ] as const)('a valid URL override cannot mask invalid artwork %s in realtime mode', async (option, invalid, valid) => {
+            setUrlConfig({[option]: valid});
+            await expect(engine.init({renderMethod: 'realtime', [option]: invalid})).rejects.toThrow(new RegExp(`Invalid ${option} .* in artwork config`));
+        });
+
+        test.each([
+            ['fitMode', null],
+            ['seed', null],
+            ['css', {}],
+            ['width', '512'],
+            ['height', -1],
+            ['aspectRatio', null],
+            ['devicePixelRatio', 0],
+            ['canvasPadding', -0.01],
+            ['canToggleFullscreen', 'false'],
+            ['keepCanvasOnDestroy', null],
+            ['debounceResizeMs', '10'],
+            ['frame', 1.5],
+            ['samples', '2'],
+            ['framerate', -1],
+        ] as const)('rejects invalid URL %s in realtime mode', async (option, invalid) => {
+            setUrlConfig({[option]: invalid});
+            await expect(engine.init({renderMethod: 'realtime'})).rejects.toThrow(new RegExp(`Invalid ${option} .* in URL config`));
+        });
+
+        test.each([0, '', '001', -1.5])('preserves the exact seed %p from artwork and URL config', async seed => {
+            await engine.init({seed});
+            expect(engine.state.seed).toBe(seed);
+            engine.shutdown();
+
+            engine = new Engine();
+            setUrlConfig({seed});
+            await engine.init({seed: 'overridden'});
+            expect(engine.state.seed).toBe(seed);
+        });
+
+        test('an empty URL stylesheet clears the artwork CSS', async () => {
+            setUrlConfig({css: ''});
+            await engine.init({css: 'canvas { opacity: 0.5; }'});
+            expect(engine.config.css).toBe('');
+        });
+
+        test('uses the iframe-created artwork canvas without selecting its rendering context', async () => {
+            const iframe = document.body.appendChild(document.createElement('iframe'));
+            try {
+                const canvas = iframe.contentDocument!.createElement('canvas');
+                const getContext = jest.spyOn(canvas, 'getContext');
+                await engine.init({canvas});
+                expect(engine.canvas).toBe(canvas);
+                expect(getContext).not.toHaveBeenCalled();
+            } finally {
+                iframe.remove();
+            }
+        });
+
+        test('rejects a non-canvas artwork element', async () => {
+            // @ts-expect-error Exercise the runtime check for JavaScript callers.
+            await expect(engine.init({canvas: document.createElement('div')})).rejects.toThrow(/canvas.*artwork config.*HTMLCanvasElement/);
+        });
+
+        test.each([null, '#canvas'])('rejects URL canvas %p before resizing or moving the artwork canvas', async value => {
+            const parent = document.createElement('section');
+            const canvas = parent.appendChild(document.createElement('canvas'));
+            const size = [canvas.width, canvas.height];
+            setUrlConfig({canvas: value});
+            await expect(engine.init({canvas})).rejects.toThrow(/canvas.*URL config.*artwork/i);
+            expect(canvas.parentNode).toBe(parent);
+            expect([canvas.width, canvas.height]).toEqual(size);
+        });
+
+        test('offline mode rejects a negative resize delay', async () => {
+            setUrlConfig({debounceResizeMs: -1});
+            await expect(engine.init({renderMethod: 'offline'})).rejects.toThrow(/Invalid debounceResizeMs -1 in URL config/);
+        });
+
+        test('URL false flags and zero resize delay override artwork settings', async () => {
+            const overrides = {canToggleFullscreen: false, keepCanvasOnDestroy: false, debounceResizeMs: 0};
+            setUrlConfig(overrides);
+            await engine.init({canToggleFullscreen: true, keepCanvasOnDestroy: true, debounceResizeMs: 2.5});
+            expect(engine.config).toMatchObject(overrides);
+        });
+
+        test('rejects an unknown artwork option before applying URL config', async () => {
+            setUrlConfig({renderMethod: 'offline'});
+            const artwork = {renderMethod: 'realtime', imageKey: 'portrait'} as const;
+            await expect(engine.init(artwork)).rejects.toThrow(/imageKey.*artwork config/);
+        });
+
+        test('rejects an unknown option inside URL config', async () => {
+            setUrlConfig({renderMethd: 'offline'});
+            await expect(engine.init()).rejects.toThrow(/renderMethd.*URL config/);
+        });
+
+        test('reads engine overrides while leaving ordinary query parameters to the artwork', async () => {
+            const url = new URL('?imageKey=001&export&samples=99', originalUrl);
+            url.searchParams.set('config', JSON.stringify({samples: 4}));
+            window.history.replaceState(null, '', url);
+
+            await engine.init({samples: 2});
+            expect(engine.config.samples).toBe(4);
+            expect(engine.config).not.toHaveProperty('userConfig');
+            expect(engine.config).not.toHaveProperty('imageKey');
+            expect(window.location.search).toBe(url.search);
+        });
+    });
+
+    test.each([NaN, -Infinity, -1, 0, 1.5, Number.MAX_SAFE_INTEGER + 1])('rejects offline sample count %s during init', async samples => {
         await expect(engine.init({renderMethod: 'offline', samples})).rejects.toThrow(/samples/);
         expect(window.parent.postMessage).toHaveBeenCalledWith(expect.objectContaining({data: 'error'}), '*');
         expect(document.querySelector('style, canvas')).toBeNull();
@@ -128,18 +368,73 @@ describe('Engine rendering', () => {
         await expect(engine.init({renderMethod: 'offline', framerate})).rejects.toThrow(/framerate/);
     });
 
-    test('fractional offline framerate sets one timestamp for every sample of a frame', async () => {
-        const framerate = 30000 / 1001;
-        await engine.init({renderMethod: 'offline', framerate, frame: 30, samples: 2});
+    test('remove before run destroys the entity immediately and only once', async () => {
+        await engine.init({renderMethod: 'offline'});
+        const entity = {start: jest.fn(), destroy: jest.fn()};
+        engine.entityManager.register(entity);
+        expect(engine.entityManager.remove(entity)).toBe(true);
+        expect(entity.destroy).toHaveBeenCalledTimes(1);
+        expect(engine.entityManager.remove(entity)).toBe(false);
+
+        const run = engine.run();
+        jest.advanceTimersToNextTimer();
+        await run;
+        expect(entity.start).not.toHaveBeenCalled();
+        expect(entity.destroy).toHaveBeenCalledTimes(1);
+    });
+
+    test('self-removal lets both entities finish the tick and takes effect before the next resize', async () => {
+        await engine.init();
+        const calls: string[] = [];
+        const first = {
+            update: () => {
+                calls.push('first update');
+                expect(engine.entityManager.remove(first)).toBe(true);
+                expect(engine.entityManager.remove(first)).toBe(false);
+            },
+            finish: () => calls.push('first finish'),
+            destroy: () => calls.push('first destroy'),
+        };
+        engine.entityManager.register(first);
+        engine.entityManager.register({
+            resize: () => calls.push('resize'),
+            update: () => calls.push('second update'),
+            destroy: () => calls.push('second destroy'),
+        });
+
+        const run = engine.run();
+        jest.advanceTimersToNextTimer();
+        expect(calls).toEqual(['resize', 'first update', 'second update', 'first finish']);
+        calls.length = 0;
+        resizeWindow(640, 480);
+        jest.advanceTimersToNextTimer();
+        engine.shutdown();
+        await run;
+        expect(calls).toEqual(['first destroy', 'resize', 'second update', 'second destroy']);
+    });
+
+    test.each([
+        [0, 1e-310, 0],
+        [30, 30000 / 1001, 1001],
+        [-30, 30000 / 1001, -1001],
+    ])('offline frame %s at %s fps gives every sample exactly %s ms', async (frame, framerate, expected) => {
+        await engine.init({renderMethod: 'offline', framerate, frame, samples: 2});
         const times: number[] = [];
         engine.entityManager.register({execute: data => times.push(data.elapsedTime)});
         const run = engine.run();
         jest.advanceTimersToNextTimer();
         jest.advanceTimersToNextTimer();
         await run;
-        expect(times).toHaveLength(2);
-        expect(times[0]).toBeCloseTo(1001);
-        expect(times[1]).toBe(times[0]);
+        expect(times).toEqual([expected, expected]);
+    });
+
+    test.each([
+        [1, 1e-310],
+        [-2, 1e-305],
+    ])('rejects offline timestamp overflow during init for frame %s at %s fps', async (frame, framerate) => {
+        await expect(engine.init({renderMethod: 'offline', frame, framerate})).rejects.toThrow(
+            `Offline timestamp must be finite for frame ${frame} at ${framerate} fps.`
+        );
     });
 
     test('realtime FPS averages the last 60 frame durations in milliseconds for each run', async () => {
