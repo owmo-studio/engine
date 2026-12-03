@@ -58,7 +58,7 @@ Unknown engine options fail validation in both sources. Put artwork-specific URL
 
 ## Render reporting
 
-Engine is silent by default. To print progress and total duration, import `Engine` and `consoleReporter` from `@owmo/engine` and use `new Engine({reporter: consoleReporter})`. The preset prints realtime FPS or finite offline sample progress, and skips per-tick output for unbounded offline renders.
+Engine is silent by default. To print progress and total duration, import `consoleReporter` from `@owmo/engine` and assign `engine.reporter = consoleReporter` before calling `run()`. The preset prints realtime FPS or finite offline sample progress, and skips per-tick output for unbounded offline renders.
 
 A reporter may supply either synchronous callback or both. `onTickEnd(info)` runs after all entities finish a successful tick, including the last tick before export. It receives `renderMethod`, `frame`, and `durationMs`, plus `fps` in realtime or `sample` and `samples` offline. `onExportComplete({durationMs})` runs once after the artwork's export promise resolves. Durations measure milliseconds since `run()` began and include work through the callback's reporting point.
 
@@ -67,14 +67,13 @@ For an artwork that reports its own tile progress, select just the export callba
 ```js
 import {Engine, consoleReporter} from '@owmo/engine';
 
-const engine = new Engine({
-    reporter: {
-        onExportComplete(info) {
-            consoleReporter.onExportComplete(info);
-            showRenderFinished(info.durationMs);
-        },
+const engine = new Engine();
+engine.reporter = {
+    onExportComplete(info) {
+        consoleReporter.onExportComplete(info);
+        showRenderFinished(info.durationMs);
     },
-});
+};
 ```
 
 ## Export and teardown

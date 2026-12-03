@@ -1,75 +1,72 @@
-import {Registrar} from '../helpers/registrar';
+import {targetRegistrar} from './target-registrar';
 import {Bind, Entity, Command} from '../core/engine.interface';
-import {sidedModifiers, validActions, validMouseEvents, validTouchEvents} from './inputs-handler.constants';
+import {
+    KEY_ACTION_DOWN,
+    KEY_ACTION_UP,
+    KEY_ACTION_HOLD,
+    MOUSE_EVENT_CLICK,
+    MOUSE_EVENT_DOUBLE_CLICK,
+    unsidedModifierCodes,
+    validKeyActions,
+    validMouseEvents,
+    validTouchEvents,
+} from './inputs-handler.constants';
 
 export type Target = Window | Document | HTMLCanvasElement | HTMLElement;
-
-class TargetRegistrar extends Registrar {
-    static #instance: TargetRegistrar;
-    private constructor() {
-        super();
-    }
-    static get instance(): TargetRegistrar {
-        if (!TargetRegistrar.#instance) {
-            TargetRegistrar.#instance = new TargetRegistrar();
-        }
-        return TargetRegistrar.#instance;
-    }
-}
 
 export class InputsHandler implements Entity {
     private target: Target;
     private destroyed = false;
 
     private blurWindow?: Window | null;
-    private lock: boolean = false;
+    private isUpdating = false;
 
     private binds: {[key: string]: Bind} = {};
     private deferredStateChanges = new Map<Bind, true | null>();
     private commandsToExecute: Array<Command> = [];
 
-    private eventListeners: {[key: string]: (e: Event | KeyboardEvent | MouseEvent | PointerEvent | TouchEvent) => void} = {};
+    private eventListeners: {[key: string]: (e: Event) => void} = {};
 
     constructor(
         {target}: {target: Target},
         private readonly canProcess: () => boolean = () => true,
     ) {
-        if (!TargetRegistrar.instance.register(target)) {
+        if (!targetRegistrar.register(target)) {
             throw new Error('Target has already been registered');
         }
         this.target = target;
     }
 
-    private setState(bind: Bind, state: true | null) {
-        if (this.lock || this.deferredStateChanges.has(bind)) this.deferredStateChanges.set(bind, state);
+    private setBindState(bind: Bind, state: true | null) {
+        if (this.isUpdating || this.deferredStateChanges.has(bind)) this.deferredStateChanges.set(bind, state);
         else bind.state = state;
     }
 
     private handleKeyDown = (e: Event): void => {
         if (!(e instanceof KeyboardEvent)) return;
         const bind = this.binds[e.code];
-        if (bind?.keyAction === 'hold' || (bind?.keyAction === 'down' && !e.repeat)) this.setState(bind, true);
+        if (bind?.keyAction === KEY_ACTION_HOLD || (bind?.keyAction === KEY_ACTION_DOWN && !e.repeat)) this.setBindState(bind, true);
     };
 
     private handleKeyUp = (e: Event): void => {
         if (!(e instanceof KeyboardEvent)) return;
         const bind = this.binds[e.code];
-        if (bind?.keyAction === 'hold') this.setState(bind, null);
-        if (bind?.keyAction === 'up') this.setState(bind, true);
+        if (bind?.keyAction === KEY_ACTION_HOLD) this.setBindState(bind, null);
+        if (bind?.keyAction === KEY_ACTION_UP) this.setBindState(bind, true);
     };
 
     private releaseHeldKeys = () => {
         for (const bind of Object.values(this.binds)) {
-            if (bind.keyAction === 'hold') this.setState(bind, null);
+            if (bind.keyAction === KEY_ACTION_HOLD) this.setBindState(bind, null);
         }
     };
 
     private handleClick = (e: Event): void => {
-        if (e instanceof PointerEvent && this.isBound('click')) this.setState(this.binds.click, true);
+        if (e instanceof PointerEvent && this.isBound(MOUSE_EVENT_CLICK)) this.setBindState(this.binds[MOUSE_EVENT_CLICK], true);
     };
 
     private handleDblClick = (e: Event): void => {
-        if (e instanceof MouseEvent && this.isBound('dblclick')) this.setState(this.binds.dblclick, true);
+        if (e instanceof MouseEvent && this.isBound(MOUSE_EVENT_DOUBLE_CLICK)) this.setBindState(this.binds[MOUSE_EVENT_DOUBLE_CLICK], true);
     };
 
     private listen(event: string, handler: (e: Event) => void) {
@@ -79,49 +76,61 @@ export class InputsHandler implements Entity {
     }
 
     isBound(input: string) {
-        return Object.keys(this.binds).includes(input);
+        return Object.hasOwn(this.binds, input);
     }
 
     bind(bind: Bind) {
         if (this.destroyed) throw new Error('InputsHandler has already been destroyed');
-        const {input, keyAction, command} = bind;
+        const {input, command} = bind;
 
         if (!command) {
             throw new Error(`A valid Command must be provided`);
-        }
-
-        if (validMouseEvents.has(input)) {
-            this.listen(input, input === 'dblclick' ? this.handleDblClick : this.handleClick);
-        } else if (validTouchEvents.has(input)) {
-            // Touch
-        } else {
-            if (sidedModifiers.has(input)) {
-                throw new Error(`Use ${input}Left or ${input}Right to bind a physical modifier key`);
-            }
-            if (typeof input !== 'string' || !/^[A-Z][A-Za-z0-9]+$/.test(input)) {
-                throw new Error('Keyboard bindings require a KeyboardEvent.code such as KeyA or Space');
-            }
-            if (!keyAction) throw new Error(`You must provide a keyAction for keyboard inputs: ['down', 'up', 'hold']`);
-
-            if (!validActions.has(keyAction)) {
-                throw new Error(`Action ${keyAction} is not a valid Key keyAction`);
-            }
-
-            if (keyAction === 'up' || keyAction === 'hold') this.listen('keyup', this.handleKeyUp);
-            if (keyAction === 'down' || keyAction === 'hold') this.listen('keydown', this.handleKeyDown);
-            if (keyAction === 'hold' && !this.eventListeners.blur) {
-                this.listen('blur', this.releaseHeldKeys);
-                if ('defaultView' in this.target) this.blurWindow = this.target.defaultView;
-                else if ('ownerDocument' in this.target) this.blurWindow = this.target.ownerDocument.defaultView;
-                this.blurWindow?.addEventListener('blur', this.releaseHeldKeys);
-            }
         }
 
         if (this.isBound(input)) {
             throw new Error(`Bind input ${input} is already bound`);
         }
 
+        if (validMouseEvents.has(input)) {
+            this.setupMouseBinding(bind);
+        } else if (validTouchEvents.has(input)) {
+            this.setupTouchBinding(bind);
+        } else {
+            this.setupKeyboardBinding(bind);
+        }
+
         this.binds[input] = bind;
+    }
+
+    private setupMouseBinding({input}: Bind) {
+        this.listen(input, input === MOUSE_EVENT_DOUBLE_CLICK ? this.handleDblClick : this.handleClick);
+    }
+
+    private setupTouchBinding(_bind: Bind) {
+        // Touch
+    }
+
+    private setupKeyboardBinding({input, keyAction}: Bind) {
+        if (unsidedModifierCodes.has(input)) {
+            throw new Error(`Use ${input}Left or ${input}Right to bind a physical modifier key`);
+        }
+        if (typeof input !== 'string' || !/^[A-Z][A-Za-z0-9]+$/.test(input)) {
+            throw new Error('Keyboard bindings require a KeyboardEvent.code such as KeyA or Space');
+        }
+        if (!keyAction || !validKeyActions.has(keyAction)) {
+            const expected = Array.from(validKeyActions).join(', ');
+            if (keyAction === undefined) throw new Error(`Keyboard bindings require a keyAction. Expected: ${expected}.`);
+            throw new Error(`Invalid keyAction "${String(keyAction)}". Expected: ${expected}.`);
+        }
+
+        if (keyAction === KEY_ACTION_UP || keyAction === KEY_ACTION_HOLD) this.listen('keyup', this.handleKeyUp);
+        if (keyAction === KEY_ACTION_DOWN || keyAction === KEY_ACTION_HOLD) this.listen('keydown', this.handleKeyDown);
+        if (keyAction === KEY_ACTION_HOLD && !this.eventListeners.blur) {
+            this.listen('blur', this.releaseHeldKeys);
+            if ('defaultView' in this.target) this.blurWindow = this.target.defaultView;
+            else if ('ownerDocument' in this.target) this.blurWindow = this.target.ownerDocument.defaultView;
+            this.blurWindow?.addEventListener('blur', this.releaseHeldKeys);
+        }
     }
 
     unbind(input: string) {
@@ -136,24 +145,27 @@ export class InputsHandler implements Entity {
     }
 
     update() {
-        this.lock = true;
+        const wasUpdating = this.isUpdating;
+        this.isUpdating = true;
 
-        for (const key of Object.keys(this.binds)) {
-            const bind = this.binds[key];
-            if (bind.state) {
-                this.commandsToExecute.push(bind.command);
-                if (bind.keyAction !== 'hold') {
-                    bind.state = null;
+        try {
+            for (const key of Object.keys(this.binds)) {
+                const bind = this.binds[key];
+                if (bind.state) {
+                    this.commandsToExecute.push(bind.command);
+                    if (bind.keyAction !== KEY_ACTION_HOLD) {
+                        bind.state = null;
+                    }
                 }
             }
-        }
 
-        while (this.commandsToExecute.length > 0 && this.canProcess()) {
-            const command = this.commandsToExecute.pop();
-            command?.execute();
+            while (this.commandsToExecute.length > 0 && this.canProcess()) {
+                const command = this.commandsToExecute.pop();
+                command?.execute();
+            }
+        } finally {
+            this.isUpdating = wasUpdating;
         }
-
-        this.lock = false;
     }
 
     lateUpdate() {
@@ -166,7 +178,7 @@ export class InputsHandler implements Entity {
             throw new Error('InputsHandler has already been destroyed');
         }
         this.destroyed = true;
-        TargetRegistrar.instance.delist(this.target);
+        targetRegistrar.delist(this.target);
         for (const key of Object.keys(this.eventListeners)) {
             this.target.removeEventListener(key, this.eventListeners[key]);
         }

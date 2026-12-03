@@ -8,7 +8,8 @@ describe('Pipeline', () => {
         const named = new Pipeline({label: 'deadbeef', nodes: [new Node({label: 'first', callback})]});
         const second = new Node({label: 'second', callback});
         const third = new Node({label: 'third', callback});
-        const draw = jest.spyOn(crypto, 'getRandomValues')
+        const draw = jest
+            .spyOn(crypto, 'getRandomValues')
             .mockReturnValueOnce(Uint32Array.of(0xdeadbeef))
             .mockReturnValueOnce(Uint32Array.of(0xabc))
             .mockReturnValueOnce(Uint32Array.of(0xabc))
@@ -33,6 +34,23 @@ describe('Pipeline', () => {
         node.destroy();
     });
 
+    test('keeps the validated node list read-only and independent of the constructor array', () => {
+        const node = new Node({callback});
+        const nodes = [node];
+        const pipeline = new Pipeline({nodes});
+        try {
+            nodes.pop();
+            expect(Object.isFrozen(pipeline.nodes)).toBe(true);
+            expect(Reflect.set(pipeline.nodes, 'length', 0)).toBe(false);
+            expect(pipeline.nodes).toEqual([node]);
+            pipeline.execute();
+            expect(node.hasExecuted).toBe(true);
+        } finally {
+            pipeline.destroy();
+        }
+        expect(pipeline.nodes).toHaveLength(0);
+    });
+
     test('rejects missing parents and children', () => {
         const parent = new Node({callback});
         const child = new Node({callback, parents: [parent]});
@@ -45,10 +63,10 @@ describe('Pipeline', () => {
     test.each(['parents', 'children'] as const)('rejects a one-sided link in the %s list', side => {
         const parent = new Node({callback});
         const child = new Node({callback});
-        const links = side === 'parents' ? child.parents : parent.children;
-        links.push(side === 'parents' ? parent : child);
+        const links = side === 'parents' ? jest.spyOn(child, 'parents', 'get') : jest.spyOn(parent, 'children', 'get');
+        links.mockReturnValue([side === 'parents' ? parent : child]);
         expect(() => new Pipeline({nodes: [parent, child]})).toThrow(/broken .* connection/);
-        links.pop();
+        links.mockRestore();
         parent.destroy();
         child.destroy();
     });
@@ -63,7 +81,7 @@ describe('Pipeline', () => {
             if (shape === 'reachable') root.linkChild(a);
             nodes.unshift(root);
         }
-        const expected = shape === 'rootless' ? /No exec/ : /Loop detected/;
+        const expected = shape === 'rootless' ? /at least one root node/ : /Loop detected/;
         expect(() => new Pipeline({nodes})).toThrow(expected);
         for (const node of nodes) node.destroy();
     });
@@ -75,6 +93,69 @@ describe('Pipeline', () => {
         const other = new Pipeline({nodes: [new Node({callback})]});
         pipeline.destroy();
         other.destroy();
+    });
+
+    test('a constructed pipeline protects both ends of its links until teardown', () => {
+        const root = new Node({callback});
+        const leaf = new Node({callback, parents: [root]});
+        const outside = new Node({callback: jest.fn()});
+        const pipeline = new Pipeline({nodes: [root, leaf]});
+        try {
+            for (const change of ['linkChild', 'linkParent', 'unlinkChild', 'unlinkParent'] as const) {
+                expect(() => root[change](outside)).toThrow(/owned by a pipeline/);
+                expect(() => outside[change](leaf)).toThrow(/owned by a pipeline/);
+            }
+            expect(() => root.unlinkChild(leaf)).toThrow(/owned by a pipeline/);
+            expect(() => leaf.unlinkParent(root)).toThrow(/owned by a pipeline/);
+            expect(() => root.destroy()).toThrow(/destroy the pipeline/);
+            expect(Reflect.set(root.children, 0, outside)).toBe(false);
+            expect(Reflect.set(leaf.parents, 'length', 0)).toBe(false);
+            pipeline.execute();
+            expect(leaf.hasExecuted).toBe(true);
+            expect(outside.hasExecuted).toBe(false);
+            pipeline.reset();
+            pipeline.execute();
+            expect(leaf.hasExecuted).toBe(true);
+        } finally {
+            pipeline.destroy();
+            outside.destroy();
+        }
+        expect(root.children).toHaveLength(0);
+        expect(leaf.parents).toHaveLength(0);
+    });
+
+    test('failed construction leaves standalone nodes editable and labels available', () => {
+        const member = new Node({callback});
+        const pipeline = new Pipeline({nodes: [member]});
+        const outside = new Node({callback});
+        try {
+            expect(() => new Pipeline({nodes: [outside, member]})).toThrow(/single Pipeline/);
+            expect(() => new Node({label: 'retry-link', parents: [outside], children: [member], callback})).toThrow(/owned by a pipeline/);
+            expect(outside.children).toHaveLength(0);
+            const retry = new Node({label: 'retry-link', parents: [outside], callback});
+            expect(retry.parents).toEqual([outside]);
+            retry.destroy();
+        } finally {
+            pipeline.destroy();
+            outside.destroy();
+        }
+    });
+
+    test('stays empty if the render loop calls it after destruction', () => {
+        const draw = jest.fn(() => ({pixel: 1}));
+        const pipeline = new Pipeline({nodes: [new Node({callback: draw})]});
+        pipeline.execute();
+        pipeline.destroy();
+        const outputs = pipeline.outputs;
+
+        pipeline.reset();
+        pipeline.execute();
+        expect(draw).toHaveBeenCalledTimes(1);
+        expect(pipeline.hasExecuted).toBe(false);
+        expect(pipeline.nodes).toHaveLength(0);
+        expect(pipeline.outputs).toEqual({});
+        pipeline.destroy();
+        expect(pipeline.outputs).toBe(outputs);
     });
 
     test('executes every component once per reset and collects outputs by label', () => {

@@ -1,37 +1,9 @@
-import {Resolution} from '../types';
+import {MIN_BUCKET_SIZE} from '../constants';
+import {Bucket} from './bucket';
+import type {RenderBucketsParams} from './workflow.types';
 
-export class Bucket {
-    [key: string]: any;
-
-    constructor(
-        public size: number,
-        public pixelBounds: {
-            xmin: number;
-            xmax: number;
-            ymin: number;
-            ymax: number;
-        },
-        public uvBounds: {
-            umin: number;
-            umax: number;
-            vmin: number;
-            vmax: number;
-        },
-    ) {}
-
-    uvOffset() {
-        return [this.uvBounds.umin, this.uvBounds.vmin];
-    }
-
-    uvScale() {
-        return [this.uvBounds.umax - this.uvBounds.umin, this.uvBounds.vmax - this.uvBounds.vmin];
-    }
-}
-
-export interface RenderBucketsParams {
-    bucketSize: number;
-    resolution: Resolution;
-}
+export {Bucket};
+export type {RenderBucketsParams};
 
 export class RenderBuckets {
     #buckets: Array<Bucket> = [];
@@ -41,23 +13,19 @@ export class RenderBuckets {
     }
 
     constructor(params: RenderBucketsParams) {
-        let bucketSize = Math.max(params.bucketSize, 128);
-
         const {width, height} = params.resolution;
+        const bucketSpacing = Math.max(params.bucketSize, MIN_BUCKET_SIZE);
+        const bucketSize = Math.min(bucketSpacing, Math.max(width, height));
 
-        let X = 0;
-        let xBucketCount = width / bucketSize;
-        for (let x = 0; x < width / bucketSize; x++) {
-            let Y = 0;
-            let yBucketCount = height / bucketSize;
-            for (let y = 0; y < height / bucketSize; y++) {
-                const size = Math.min(bucketSize, Math.max(width, height));
-
+        let pixelX = 0;
+        for (let column = 0; column < width / bucketSpacing; column++) {
+            let pixelY = 0;
+            for (let row = 0; row < height / bucketSpacing; row++) {
                 const pixelBounds = {
-                    xmin: X,
-                    xmax: X + size,
-                    ymin: Y,
-                    ymax: Y + size,
+                    xmin: pixelX,
+                    xmax: pixelX + bucketSize,
+                    ymin: pixelY,
+                    ymax: pixelY + bucketSize,
                 };
 
                 const uvBounds = {
@@ -67,14 +35,12 @@ export class RenderBuckets {
                     vmax: pixelBounds.ymax / height,
                 };
 
-                this.#buckets.push(new Bucket(size, pixelBounds, uvBounds));
+                this.#buckets.push(new Bucket(bucketSize, pixelBounds, uvBounds));
 
-                Y += bucketSize;
-                yBucketCount--;
+                pixelY += bucketSpacing;
             }
 
-            X += bucketSize;
-            xBucketCount--;
+            pixelX += bucketSpacing;
         }
     }
 

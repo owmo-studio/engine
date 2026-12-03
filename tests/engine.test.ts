@@ -44,8 +44,12 @@ describe('Engine', () => {
     test('before init only the environment and phase are available and run rejects', async () => {
         expect(engine.canvas).toBeUndefined();
         expect(engine.state).toEqual({
-            isHeadless: false, isFullscreen: false, phase: 'new',
-            renderMethod: undefined, seed: undefined, resolution: undefined,
+            isHeadless: false,
+            isFullscreen: false,
+            phase: 'new',
+            renderMethod: undefined,
+            seed: undefined,
+            resolution: undefined,
         });
         await expect(engine.run()).rejects.toThrow(ERR.NOT_INITIALIZED);
     });

@@ -1,3 +1,5 @@
+import type {KeyAction} from '../interaction/inputs-handler.constants';
+
 export type Seed = string | number;
 
 export type FitMode = 'fill' | 'aspect' | 'exact';
@@ -15,10 +17,6 @@ export type TickInfo = {frame: number; durationMs: number} & (
 export interface Reporter {
     onTickEnd?: (info: TickInfo) => void;
     onExportComplete?: (info: ExportInfo) => void;
-}
-
-export interface EngineOptions {
-    reporter?: Reporter;
 }
 
 export interface EngineState {
@@ -87,7 +85,7 @@ export interface Command {
 
 export interface Bind {
     input: string;
-    keyAction?: 'down' | 'up' | 'hold';
+    keyAction?: KeyAction;
     command: Command;
     state?: true | null;
 }

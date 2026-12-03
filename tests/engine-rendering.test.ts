@@ -142,7 +142,11 @@ describe('Engine rendering', () => {
         jest.advanceTimersToNextTimer();
         resizeWindow(320, 240);
         jest.advanceTimersToNextTimer();
-        expect(sizes).toEqual([[640, 480], [640, 240], [320, 240]]);
+        expect(sizes).toEqual([
+            [640, 480],
+            [640, 240],
+            [320, 240],
+        ]);
         expect(writeWidth.mock.calls).toEqual([[320]]);
         expect(writeHeight.mock.calls).toEqual([[240]]);
         expect(engine.state).toBe(state);
@@ -372,9 +376,9 @@ describe('Engine rendering', () => {
         await engine.init({renderMethod: 'offline'});
         const entity = {start: jest.fn(), destroy: jest.fn()};
         engine.entityManager.register(entity);
-        expect(engine.entityManager.remove(entity)).toBe(true);
+        expect(engine.entityManager.queueDestroy(entity)).toBe(true);
         expect(entity.destroy).toHaveBeenCalledTimes(1);
-        expect(engine.entityManager.remove(entity)).toBe(false);
+        expect(engine.entityManager.queueDestroy(entity)).toBe(false);
 
         const run = engine.run();
         jest.advanceTimersToNextTimer();
@@ -389,8 +393,8 @@ describe('Engine rendering', () => {
         const first = {
             update: () => {
                 calls.push('first update');
-                expect(engine.entityManager.remove(first)).toBe(true);
-                expect(engine.entityManager.remove(first)).toBe(false);
+                expect(engine.entityManager.queueDestroy(first)).toBe(true);
+                expect(engine.entityManager.queueDestroy(first)).toBe(false);
             },
             finish: () => calls.push('first finish'),
             destroy: () => calls.push('first destroy'),
@@ -433,7 +437,7 @@ describe('Engine rendering', () => {
         [-2, 1e-305],
     ])('rejects offline timestamp overflow during init for frame %s at %s fps', async (frame, framerate) => {
         await expect(engine.init({renderMethod: 'offline', frame, framerate})).rejects.toThrow(
-            `Offline timestamp must be finite for frame ${frame} at ${framerate} fps.`
+            `Offline timestamp must be finite for frame ${frame} at ${framerate} fps.`,
         );
     });
 

@@ -1,47 +1,27 @@
-import {Registrar} from '../helpers/registrar';
-import {Utils} from '../helpers/utils';
-import {Callback} from '../core/engine.interface';
+import type {Callback} from '../core/engine.interface';
+import {nodeRegistrar} from './node-registrar';
+import {pipelineRegistrar} from './pipeline-registrar';
+import type {NodeParams} from './workflow.types';
 
-export interface NodeParams {
-    label?: string;
-    parents?: Array<Node>;
-    children?: Array<Node>;
-    callback: Callback;
-}
-
-class NodeRegistrar extends Registrar {
-    static #instance: NodeRegistrar;
-    private constructor() {
-        super();
-    }
-    static get instance(): NodeRegistrar {
-        if (!NodeRegistrar.#instance) {
-            NodeRegistrar.#instance = new NodeRegistrar();
-        }
-        return NodeRegistrar.#instance;
-    }
-
-    registerLabel(label?: string): string {
-        const name = label ?? Utils.generateUniqueLabel(candidate => this.records.includes(candidate));
-        if (!this.register(name)) throw new Error(`Node ${name} has already been created (must have unique label)`);
-        return name;
-    }
-}
+export type {NodeParams};
 
 export class Node {
-    label: string;
+    readonly #label: string;
+    get label() {
+        return this.#label;
+    }
 
     private callback: Callback;
-    #destroyed = false;
+    #isDestroyed = false;
 
     #parents: Array<Node> = [];
     get parents() {
-        return this.#parents;
+        return Object.freeze([...this.#parents]);
     }
 
     #children: Array<Node> = [];
     get children() {
-        return this.#children;
+        return Object.freeze([...this.#children]);
     }
 
     #hasExecuted: boolean = false;
@@ -51,7 +31,7 @@ export class Node {
 
     #output: object = {};
     get output() {
-        return this.#output ?? {};
+        return this.#output;
     }
 
     constructor({label, callback, parents = [], children = []}: NodeParams) {
@@ -62,7 +42,10 @@ export class Node {
             throw new Error('A node cannot list the same child twice');
         }
 
-        this.label = NodeRegistrar.instance.registerLabel(label);
+        for (const parent of parents) parent.checkLinksAreEditable();
+        for (const child of children) child.checkLinksAreEditable();
+
+        this.#label = nodeRegistrar.registerLabel(label);
 
         for (const parent of parents) this.linkParent(parent);
         for (const child of children) this.linkChild(child);
@@ -77,56 +60,54 @@ export class Node {
         return node.#parents.includes(this);
     }
 
-    private checkForSelfLinking(node: Node) {
+    private checkLinksAreEditable() {
+        if (pipelineRegistrar.ownsNode(this)) throw Error('Cannot change links on a node owned by a pipeline');
+    }
+
+    private checkLinkChange(node: Node) {
         if (node === this) throw Error('Nodes cannot be linked to themselves');
+        this.checkLinksAreEditable();
+        node.checkLinksAreEditable();
     }
 
-    private hasParentToChildConnection(node: Node) {
-        return this.isChildOf(node) && node.isParentOf(this);
+    private hasParentLink(parent: Node) {
+        return this.isChildOf(parent) && parent.isParentOf(this);
     }
 
-    linkParent(node: Node) {
-        this.checkForSelfLinking(node);
-        if (!this.hasParentToChildConnection(node)) {
-            this.#parents.push(node);
-            node.#children.push(this);
-        } else {
-            throw Error(`Linking Parent node ${node.label} has failed`);
-        }
+    linkParent(parent: Node) {
+        this.checkLinkChange(parent);
+        if (this.hasParentLink(parent)) throw Error(`Linking Parent node ${parent.label} has failed`);
+
+        this.#parents.push(parent);
+        parent.#children.push(this);
     }
 
-    unlinkParent(node: Node) {
-        this.checkForSelfLinking(node);
-        if (this.hasParentToChildConnection(node)) {
-            this.#parents.splice(this.#parents.indexOf(node), 1);
-            node.#children.splice(node.#children.indexOf(this), 1);
-        } else {
-            throw Error(`Unlinking Parent node ${node.label} has failed`);
-        }
+    unlinkParent(parent: Node) {
+        this.checkLinkChange(parent);
+        if (!this.hasParentLink(parent)) throw Error(`Unlinking Parent node ${parent.label} has failed`);
+
+        this.#parents.splice(this.#parents.indexOf(parent), 1);
+        parent.#children.splice(parent.#children.indexOf(this), 1);
     }
 
-    private hasChildToParentConnection(node: Node) {
-        return this.isParentOf(node) && node.isChildOf(this);
+    private hasChildLink(child: Node) {
+        return this.isParentOf(child) && child.isChildOf(this);
     }
 
-    linkChild(node: Node) {
-        this.checkForSelfLinking(node);
-        if (!this.hasChildToParentConnection(node)) {
-            this.#children.push(node);
-            node.#parents.push(this);
-        } else {
-            throw Error(`Linking Child node ${node.label} has failed`);
-        }
+    linkChild(child: Node) {
+        this.checkLinkChange(child);
+        if (this.hasChildLink(child)) throw Error(`Linking Child node ${child.label} has failed`);
+
+        this.#children.push(child);
+        child.#parents.push(this);
     }
 
-    unlinkChild(node: Node) {
-        this.checkForSelfLinking(node);
-        if (this.hasChildToParentConnection(node)) {
-            this.#children.splice(this.#children.indexOf(node), 1);
-            node.#parents.splice(node.#parents.indexOf(this), 1);
-        } else {
-            throw Error(`Unlinking Child node ${node} has failed`);
-        }
+    unlinkChild(child: Node) {
+        this.checkLinkChange(child);
+        if (!this.hasChildLink(child)) throw Error(`Unlinking Child node ${child.label} has failed`);
+
+        this.#children.splice(this.#children.indexOf(child), 1);
+        child.#parents.splice(child.#parents.indexOf(this), 1);
     }
 
     reset(): void {
@@ -138,25 +119,12 @@ export class Node {
         if (this.hasExecuted) return;
 
         let inputs: object = {};
-        let allParentsHaveExecuted = true;
         for (const parent of this.#parents) {
-            if (parent.hasExecuted) {
-                inputs = {
-                    ...inputs,
-                    ...parent.output,
-                };
-                continue;
-            }
-            allParentsHaveExecuted = false;
-            break;
+            if (!parent.hasExecuted) return;
+            inputs = {...inputs, ...parent.output};
         }
 
-        if (!allParentsHaveExecuted) return;
-
-        this.#output = this.callback({
-            ...globals,
-            ...inputs,
-        });
+        this.#output = this.callback({...globals, ...inputs}) ?? {};
 
         this.#hasExecuted = true;
 
@@ -166,9 +134,10 @@ export class Node {
     }
 
     destroy() {
-        if (this.#destroyed) return;
-        this.#destroyed = true;
-        NodeRegistrar.instance.delist(this.label);
+        if (pipelineRegistrar.ownsNode(this)) throw Error('Cannot destroy a node owned by a pipeline; destroy the pipeline instead');
+        if (this.#isDestroyed) return;
+        this.#isDestroyed = true;
+        nodeRegistrar.delist(this.#label);
         for (const parent of [...this.#parents]) this.unlinkParent(parent);
         for (const child of [...this.#children]) this.unlinkChild(child);
         this.callback = () => {

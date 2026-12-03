@@ -81,8 +81,8 @@ describe('Engine shutdown', () => {
         jest.spyOn(Clock, 'now').mockImplementation(() => now);
         const onTickEnd = jest.fn();
         const onExportComplete = jest.fn();
-        engine = new Engine({reporter: {onTickEnd, onExportComplete}});
         await engine.init({renderMethod: 'offline', frame: 9, samples: Infinity});
+        engine.reporter = {onTickEnd, onExportComplete};
         engine.entityManager.register({
             finish() {
                 now += 10;
@@ -107,8 +107,8 @@ describe('Engine shutdown', () => {
 
     test.each(['cancel', 'throw'])('skips reporter callbacks when an unbounded tick ends with %s', async action => {
         const reporter = {onTickEnd: jest.fn(), onExportComplete: jest.fn()};
-        engine = new Engine({reporter});
         await engine.init({renderMethod: 'offline', samples: Infinity});
+        engine.reporter = reporter;
         engine.entityManager.register({
             finish() {
                 if (action === 'throw') throw new Error('draw failed');
@@ -126,16 +126,14 @@ describe('Engine shutdown', () => {
     test('a custom reporter can extend the console preset for realtime renders', async () => {
         const log = jest.spyOn(console, 'log').mockImplementation(() => {});
         const onFinished = jest.fn();
-        engine = new Engine({
-            reporter: {
-                ...consoleReporter,
-                onExportComplete(info) {
-                    consoleReporter.onExportComplete(info);
-                    onFinished(info.durationMs);
-                },
-            },
-        });
         await engine.init();
+        engine.reporter = {
+            ...consoleReporter,
+            onExportComplete(info) {
+                consoleReporter.onExportComplete(info);
+                onFinished(info.durationMs);
+            },
+        };
         const run = engine.run();
         nextFrame();
         engine.finishAndExport();
@@ -247,7 +245,7 @@ describe('Engine shutdown', () => {
         const run = engine.run();
         if (count) nextFrame();
         const [stale] = frames.values();
-        engine.entityManager.remove(entity);
+        engine.entityManager.queueDestroy(entity);
         expect(destroy).not.toHaveBeenCalled();
         engine.shutdown();
         expect(frames.size).toBe(0);
@@ -332,12 +330,12 @@ describe('Engine shutdown', () => {
 
     test.each(['resolve', 'reject'])('an in-flight export owns the run until it settles (%s)', async outcome => {
         const onExportComplete = jest.fn();
-        engine = new Engine({reporter: {onExportComplete}});
         const state = engine.state;
         await engine.init({renderMethod: 'offline'});
+        engine.reporter = {onExportComplete};
         expect(state).toMatchObject({phase: 'ready', renderMethod: 'offline'});
         const destroy = jest.fn();
-        const entity = {finish: () => engine.entityManager.remove(entity), destroy};
+        const entity = {finish: () => engine.entityManager.queueDestroy(entity), destroy};
         engine.entityManager.register(entity);
         const failure = new Error('export failed');
         let settle!: () => void;
@@ -408,13 +406,13 @@ describe('Engine shutdown', () => {
         });
         engine.entityManager.register({
             execute: () => {
-                engine.entityManager.remove(first);
+                engine.entityManager.queueDestroy(first);
                 throw processing;
             },
             destroy: () => {
                 order.push('third');
                 engine.shutdown();
-                engine.entityManager.remove(first);
+                engine.entityManager.queueDestroy(first);
                 engine.entityManager.destroy();
             },
         });

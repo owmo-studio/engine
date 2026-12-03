@@ -1,26 +1,9 @@
 import {Node} from './node';
-import {Utils} from '../helpers/utils';
-import {Registrar} from '../helpers/registrar';
+import {pipelineRegistrar} from './pipeline-registrar';
 import {FrameData} from '../core/engine.interface';
+import type {PipelineParams} from './workflow.types';
 
-export interface PipelineParams {
-    label?: string;
-    nodes: Array<Node>;
-    globals?: {[key: string]: any};
-}
-
-class PipelineRegistrar extends Registrar {
-    static #instance: PipelineRegistrar;
-    private constructor() {
-        super();
-    }
-    static get instance(): PipelineRegistrar {
-        if (!PipelineRegistrar.#instance) {
-            PipelineRegistrar.#instance = new PipelineRegistrar();
-        }
-        return PipelineRegistrar.#instance;
-    }
-}
+export type {PipelineParams};
 
 export class Pipeline {
     #label: string;
@@ -28,7 +11,7 @@ export class Pipeline {
         return this.#label;
     }
 
-    #nodes: Array<Node> = [];
+    #nodes: ReadonlyArray<Node>;
     get nodes() {
         return this.#nodes;
     }
@@ -48,53 +31,50 @@ export class Pipeline {
         return this.#globals;
     }
 
-    private execNodes: Array<Node> = [];
+    private rootNodes: Array<Node> = [];
 
     constructor({label, nodes = [], globals}: PipelineParams) {
         this.#globals = globals ?? {};
-        for (const node of nodes) this.#nodes.push(node);
+        this.#nodes = Object.freeze([...nodes]);
         this.validate();
 
-        const registrar = PipelineRegistrar.instance;
-        this.#label = label ?? Utils.generateUniqueLabel(candidate => registrar.records.some(pipeline => pipeline.label === candidate));
-        registrar.register(this);
+        this.#label = label ?? pipelineRegistrar.generateLabel();
+        pipelineRegistrar.register(this);
     }
 
     private validate() {
         // Zero nodes
         if (this.#nodes.length === 0) throw Error('At least one Node required');
 
-        // Nodes cannot be registered in another Pipeline
-        for (const record of PipelineRegistrar.instance.records) {
-            for (const recordNode of record.nodes) {
-                for (const node of this.#nodes) {
-                    if (node === recordNode) throw Error(`Nodes can only belong to a single Pipeline`);
-                }
-            }
+        const pipelineNodes = new Set(this.#nodes);
+        for (const node of pipelineNodes) {
+            if (pipelineRegistrar.ownsNode(node)) throw Error('Nodes can only belong to a single Pipeline');
         }
 
-        // No duplicates
-        if (Utils.hasDuplicateObjects(this.#nodes)) throw Error('No duplicate Nodes allowed');
+        if (pipelineNodes.size !== this.#nodes.length) throw Error('No duplicate Nodes allowed');
 
         // No orphans (children != parents) or links outside the pipeline's nodes
         for (const node of this.#nodes) {
             for (const parent of node.parents) {
                 if (!parent.children.includes(node)) throw Error(`Nodes ${node.label} and ${parent.label} have a broken Parent/Child connection`);
-                if (!this.#nodes.includes(parent)) throw Error(`Node ${parent.label} was not provided to the Pipeline to execute`);
+                if (!pipelineNodes.has(parent)) throw Error(`Node ${parent.label} was not provided to the Pipeline to execute`);
             }
 
             for (const child of node.children) {
                 if (!child.parents.includes(node)) throw Error(`Nodes ${node.label} and ${child.label} have a broken Child/Parent connection`);
-                if (!this.#nodes.includes(child)) throw Error(`Node ${child.label} was not provided to the Pipeline to execute`);
+                if (!pipelineNodes.has(child)) throw Error(`Node ${child.label} was not provided to the Pipeline to execute`);
             }
         }
 
-        // Identify exec Nodes
         for (const node of this.#nodes) {
-            if (node.parents.length === 0) this.execNodes.push(node);
+            if (node.parents.length === 0) this.rootNodes.push(node);
         }
-        if (this.execNodes.length === 0) throw Error('No executatio Node detected!');
+        if (this.rootNodes.length === 0) throw Error('A pipeline requires at least one root node');
 
+        this.checkForCycles();
+    }
+
+    private checkForCycles() {
         const visiting = new Set<Node>();
         const visited = new Set<Node>();
         const visit = (node: Node): void => {
@@ -110,6 +90,8 @@ export class Pipeline {
     }
 
     reset() {
+        if (this.#nodes.length === 0) return;
+
         for (const node of this.#nodes) {
             node.reset();
         }
@@ -120,7 +102,7 @@ export class Pipeline {
     execute(frameData?: FrameData) {
         if (this.#hasExecuted) return;
 
-        for (const node of this.execNodes) {
+        for (const node of this.rootNodes) {
             node.execute({...this.#globals, ...frameData});
         }
 
@@ -128,17 +110,19 @@ export class Pipeline {
             this.#outputs[node.label] = node.output;
         }
 
-        this.#hasExecuted = true;
+        this.#hasExecuted = this.#nodes.length > 0;
     }
 
     destroy() {
+        if (this.#nodes.length === 0) return;
+
         this.#outputs = {};
+        pipelineRegistrar.delist(this);
         for (const node of this.#nodes) {
             node.destroy();
         }
-        this.#nodes.length = 0;
-        this.execNodes.length = 0;
+        this.#nodes = Object.freeze([]);
+        this.rootNodes.length = 0;
         this.#hasExecuted = false;
-        PipelineRegistrar.instance.delist(this);
     }
 }

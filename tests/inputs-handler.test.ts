@@ -57,11 +57,22 @@ describe('keyboard bindings', () => {
 
     afterEach(() => handler.destroy());
 
+    test('rejects a duplicate hold binding without attaching listeners or replacing the original command', () => {
+        const execute = jest.fn();
+        handler.bind({input: 'Space', keyAction: 'down', command: {execute}});
+        const listen = jest.spyOn(target, 'addEventListener');
+
+        expect(() => handler.bind({input: 'Space', keyAction: 'hold', command: {execute: jest.fn()}})).toThrow('Bind input Space is already bound');
+        expect(listen).not.toHaveBeenCalled();
+        key('keydown', 'Space');
+        tick();
+        expect(execute).toHaveBeenCalledTimes(1);
+    });
+
     test.each(['Shift', 'Alt', 'Control', 'Meta'])('requires a side for %s before registering listeners', modifier => {
         const listen = jest.spyOn(target, 'addEventListener');
         const command = {execute: jest.fn()};
-        expect(() => handler.bind({input: modifier, keyAction: 'down', command}))
-            .toThrow(`${modifier}Left or ${modifier}Right`);
+        expect(() => handler.bind({input: modifier, keyAction: 'down', command})).toThrow(`${modifier}Left or ${modifier}Right`);
         expect(handler.isBound(modifier)).toBe(false);
         expect(listen).not.toHaveBeenCalled();
     });
@@ -100,6 +111,20 @@ describe('keyboard bindings', () => {
         key('keyup', 'Space', {key: ' '});
         key('keydown', 'Space', {key: ' '});
         tick();
+        expect(execute).toHaveBeenCalledTimes(2);
+    });
+
+    test('a key press after a command throws is ready for the next update', () => {
+        const failure = new Error('command failed');
+        const execute = jest.fn().mockImplementationOnce(() => {
+            throw failure;
+        });
+        handler.bind({input: 'Space', keyAction: 'down', command: {execute}});
+        key('keydown', 'Space');
+        expect(() => handler.update()).toThrow(failure);
+
+        key('keydown', 'Space');
+        handler.update();
         expect(execute).toHaveBeenCalledTimes(2);
     });
 

@@ -6,7 +6,7 @@ export interface RandomParams {
 }
 
 export class Random {
-    private prng: SFC32;
+    private readonly prng: SFC32;
 
     constructor(params: RandomParams) {
         if (arguments.length !== 1 || params === null || typeof params !== 'object' || Array.isArray(params)) {
@@ -18,19 +18,19 @@ export class Random {
         }
         const {seed = Random.generateHashSeed()} = params;
 
-        let hash = 0;
+        let numericSeed = 0;
         if (typeof seed === 'string') {
             for (let i = 0; i < seed.length; i++) {
                 const char = seed.charCodeAt(i);
-                hash = (hash << 5) - hash + char;
+                numericSeed = (numericSeed << 5) - numericSeed + char;
             }
         } else if (typeof seed === 'number') {
-            hash = seed;
+            numericSeed = seed;
         } else {
             throw new TypeError('Random seed must be a string or number');
         }
 
-        this.prng = new SFC32(hash);
+        this.prng = new SFC32(numericSeed);
     }
 
     // Return a random number
@@ -68,9 +68,9 @@ export class Random {
         return a + this.num(-b, b);
     }
 
-    // Returns an integer in [a, b] (requires a < b)
+    // Returns an integer in [a, b]
     int(a: number, b: number): number {
-        if (a > b) throw Error('int() requires a < b');
+        if (a > b) throw Error('int() requires a <= b');
         return Math.floor(a + this.dec() * (b - a + 1));
     }
 

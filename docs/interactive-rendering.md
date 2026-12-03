@@ -15,7 +15,11 @@ let direction = 1;
 engine.inputsHandler.bind({
     input: 'KeyP',
     keyAction: 'down',
-    command: {execute: () => { direction *= -1; }},
+    command: {
+        execute: () => {
+            direction *= -1;
+        },
+    },
 });
 engine.inputsHandler.bind({
     input: 'Escape',
@@ -25,7 +29,7 @@ engine.inputsHandler.bind({
 
 engine.entityManager.register({
     update({deltaTime}) {
-        angle += direction * deltaTime / 1000;
+        angle += (direction * deltaTime) / 1000;
     },
     execute({resolution: {width, height}}) {
         ctx.clearRect(0, 0, width, height);
@@ -43,14 +47,14 @@ await engine.run();
 
 Keep a reference to `engine.state` to read the current state throughout a run. It is read-only.
 
-| Property | Meaning |
-| --- | --- |
-| `isHeadless` | Best-effort detection at construction. A browser identifying itself as `HeadlessChrome` yields `true`. Other user agents yield `false`. |
-| `isFullscreen` | Whether a document element is currently fullscreen. |
-| `phase` | `new` before initialization, `ready` after initialization, `running` throughout the run and export, or `destroyed` after teardown begins. |
-| `renderMethod` | The resolved `offline` or `realtime` mode. |
-| `seed` | The seed resolved from the artwork, URL, or generated default. |
-| `resolution` | A read-only snapshot with drawing-buffer width, height, aspect ratio, and device pixel ratio. Read `state.resolution` again after resizing to get the latest snapshot. |
+| Property       | Meaning                                                                                                                                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `isHeadless`   | Best-effort detection at construction. A browser identifying itself as `HeadlessChrome` yields `true`. Other user agents yield `false`.                                |
+| `isFullscreen` | Whether a document element is currently fullscreen.                                                                                                                    |
+| `phase`        | `new` before initialization, `ready` after initialization, `running` throughout the run and export, or `destroyed` after teardown begins.                              |
+| `renderMethod` | The resolved `offline` or `realtime` mode.                                                                                                                             |
+| `seed`         | The seed resolved from the artwork, URL, or generated default.                                                                                                         |
+| `resolution`   | A read-only snapshot with drawing-buffer width, height, aspect ratio, and device pixel ratio. Read `state.resolution` again after resizing to get the latest snapshot. |
 
 The last three properties are `undefined` until initialization succeeds. They retain their last values after teardown. Headless detection is available before `init()`, so artwork can use it to choose a quality preset. Use `engine.toggleFullscreen()` to change fullscreen state.
 
@@ -62,9 +66,9 @@ Each frame processes inputs, then calls the active entities’ `update`, `lateUp
 
 In artwork and URL config, use boolean values (`true` or `false`) for `canToggleFullscreen` and `keepCanvasOnDestroy`. To delay resize handling, set `debounceResizeMs` to a finite, nonnegative number of milliseconds. The default is `0`.
 
-For per-frame FPS and total render duration, construct the engine with `new Engine({reporter: consoleReporter})`. Both exports come from `@owmo/engine`. See [render reporting](static-rendering.md#render-reporting) for custom callbacks.
+For per-frame FPS and total render duration, import `consoleReporter` from `@owmo/engine` and assign `engine.reporter = consoleReporter` before calling `run()`. See [render reporting](static-rendering.md#render-reporting) for custom callbacks.
 
-`engine.entityManager.remove(entity)` releases the registration and calls the entity’s `destroy()` hook. Before `run()` this happens immediately. During a run, the entity finishes its current tick and removal takes effect before resize or input on the next tick. If the run ends first, shutdown destroys it with the remaining entities, after any in-flight export settles.
+`engine.entityManager.queueDestroy(entity)` releases the registration and calls the entity’s `destroy()` hook. Before `run()` this happens immediately. During a run, the entity finishes its current tick and removal takes effect before resize or input on the next tick. If the run ends first, shutdown destroys it with the remaining entities, after any in-flight export settles.
 
 Keyboard bindings use the physical key’s `KeyboardEvent.code`. Use `KeyA` for the US A position, `Space` for the space bar, and `Semicolon` for the US semicolon position. Shift, Control, Alt, and Meta each require a side, such as `ShiftLeft` or `ShiftRight`. For a remapping control, capture `event.code` on keydown and pass it as `input`.
 

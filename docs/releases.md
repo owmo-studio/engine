@@ -13,16 +13,16 @@ To test what an npm consumer will receive, run `npm pack` in the built engine ch
 1. Review the source and guides. Choose the version, update the changelog with any migration or seeded-output changes, and update the manifest and lockfile with `npm version <version> --no-git-tag-version`. Commit the reviewed release files.
 2. From a clean checkout of that commit, install dependencies, build, and pack once. These commands create a package and a portable checksum alongside it.
 
-   ```sh
-   npm ci
-   npm run build
-   mkdir -p release
-   npm pack --pack-destination release
-   version=$(node -p "require('./package.json').version")
-   archive="owmo-engine-$version.tgz"
-   (cd release && shasum -a 256 "$archive" > "$archive.sha256")
-   tar -tzf "release/$archive"
-   ```
+    ```sh
+    npm ci
+    npm run build
+    mkdir -p release
+    npm pack --pack-destination release
+    version=$(node -p "require('./package.json').version")
+    archive="owmo-engine-$version.tgz"
+    (cd release && shasum -a 256 "$archive" > "$archive.sha256")
+    tar -tzf "release/$archive"
+    ```
 
 3. Install that file in a clean consumer and check CommonJS, ESM, and TypeScript imports. For renderer changes, render a representative artwork with the tarball at a recorded seed, frame, and resolution. Compare the final pixels with the baseline, and describe any intended differences in the release notes.
 4. Once approved, push the release commit and create an annotated tag on that exact commit. For example, from the verified checkout run `git tag -a "v$version" -m "Release $version"`, then `git push origin "v$version"`. Keep published tags fixed.

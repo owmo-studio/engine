@@ -1,16 +1,16 @@
-import {Entity, Resolution, FrameData} from '../core/engine.interface';
+import {Entity, FrameData, Resolution} from '../core/engine.interface';
 
 export class EntityManager {
     constructor(private readonly canProcess: () => boolean = () => true) {}
 
-    private started = false;
-    private destroyed = false;
+    private hasStarted = false;
+    private isDestroyed = false;
 
     private readonly entities = new Set<Entity>();
-    private readonly pendingRemovals = new Set<Entity>();
+    private readonly destroyQueue = new Set<Entity>();
 
     register(entity: Entity): boolean {
-        if (this.destroyed || this.entities.has(entity)) {
+        if (this.isDestroyed || this.entities.has(entity)) {
             return false;
         }
 
@@ -22,19 +22,20 @@ export class EntityManager {
         return true;
     }
 
-    remove(entity: Entity): boolean {
-        if (this.destroyed || !this.entities.has(entity) || this.pendingRemovals.has(entity)) return false;
-        if (this.started) this.pendingRemovals.add(entity);
+    queueDestroy(entity: Entity): boolean {
+        if (this.isDestroyed || !this.entities.has(entity) || this.destroyQueue.has(entity)) return false;
+        if (this.hasStarted) this.destroyQueue.add(entity);
         else this.destroyEntities([entity]);
         return true;
     }
 
-    processRemovals() {
-        if (this.pendingRemovals.size === 0) return;
-        // Requests made by a destroy hook belong to the following tick.
-        for (const entity of [...this.pendingRemovals]) {
+    destroyQueuedEntities() {
+        if (this.destroyQueue.size === 0) return;
+
+        const entitiesToDestroyThisTick = [...this.destroyQueue];
+        for (const entity of entitiesToDestroyThisTick) {
             if (!this.canProcess()) break;
-            if (this.pendingRemovals.delete(entity)) this.destroyEntities([entity]);
+            if (this.destroyQueue.delete(entity)) this.destroyEntities([entity]);
         }
     }
 
@@ -46,7 +47,7 @@ export class EntityManager {
     }
 
     start() {
-        this.started = true;
+        this.hasStarted = true;
         for (const entity of this.activeEntities()) {
             entity.start?.();
         }
@@ -83,16 +84,16 @@ export class EntityManager {
     }
 
     destroy() {
-        if (this.destroyed) return;
-        this.destroyed = true;
-        this.pendingRemovals.clear();
+        if (this.isDestroyed) return;
+        this.isDestroyed = true;
+        this.destroyQueue.clear();
         this.destroyEntities([...this.entities].reverse());
     }
 
-    private destroyEntities(entities: Entity[]) {
-        for (const entity of entities) this.entities.delete(entity);
+    private destroyEntities(entitiesToDestroy: Entity[]) {
+        for (const entity of entitiesToDestroy) this.entities.delete(entity);
         const errors: unknown[] = [];
-        for (const entity of entities) {
+        for (const entity of entitiesToDestroy) {
             try {
                 entity.isActive = false;
             } catch (error) {

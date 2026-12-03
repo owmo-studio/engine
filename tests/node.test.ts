@@ -16,9 +16,7 @@ describe('Node', () => {
 
     test('retries a generated label already held by an explicitly named node', () => {
         const named = new Node({label: 'deadbeef', callback});
-        const draw = jest.spyOn(crypto, 'getRandomValues')
-            .mockReturnValueOnce(Uint32Array.of(0xdeadbeef))
-            .mockReturnValueOnce(Uint32Array.of(0xabc));
+        const draw = jest.spyOn(crypto, 'getRandomValues').mockReturnValueOnce(Uint32Array.of(0xdeadbeef)).mockReturnValueOnce(Uint32Array.of(0xabc));
         try {
             const generated = new Node({callback});
             expect(generated.label).toBe('00000abc');
@@ -138,13 +136,17 @@ describe('Node', () => {
     test.each([null, undefined])('exposes empty output when a callback returns %p', value => {
         const node = new Node({callback: () => value});
         node.execute({});
-        expect(node.output).toEqual({});
+        const output = node.output;
+        expect(output).toEqual({});
+        expect(node.output).toBe(output);
         node.destroy();
     });
 
     test('destroying an old node twice leaves its replacement in control of the label', () => {
         const params = {label: 'draw', callback};
         const original = new Node(params);
+        expect(Reflect.set(original, 'label', 'renamed')).toBe(false);
+        expect(original.label).toBe(params.label);
         original.destroy();
         const replacement = new Node(params);
 
