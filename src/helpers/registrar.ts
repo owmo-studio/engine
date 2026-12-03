@@ -13,8 +13,8 @@ export class Registrar<T = any> {
     }
 
     delist(record: T): boolean {
-        if (!this.#records.includes(record)) return false;
-        const index = this.#records.indexOf(record);
+        const index = Number.isNaN(record) ? this.#records.findIndex(Number.isNaN) : this.#records.indexOf(record);
+        if (index === -1) return false;
         this.#records.splice(index, 1);
         return true;
     }
