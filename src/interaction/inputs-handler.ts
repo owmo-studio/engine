@@ -61,8 +61,8 @@ export class InputsHandler implements Entity {
         }
     };
 
-    private handleClick = (e: Event): void => {
-        if (e instanceof PointerEvent && this.isBound(MOUSE_EVENT_CLICK)) this.setBindState(this.binds[MOUSE_EVENT_CLICK], true);
+    private handleClick = (): void => {
+        if (this.isBound(MOUSE_EVENT_CLICK)) this.setBindState(this.binds[MOUSE_EVENT_CLICK], true);
     };
 
     private handleDblClick = (e: Event): void => {

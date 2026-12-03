@@ -39,6 +39,26 @@ describe('input target registration', () => {
     });
 });
 
+test('a MouseEvent click runs the click binding once on the next update', () => {
+    const target = document.createElement('button');
+    const handler = new InputsHandler({target});
+    const execute = jest.fn();
+    try {
+        handler.bind({input: 'click', command: {execute}});
+        target.dispatchEvent(new MouseEvent('click'));
+        expect(execute).not.toHaveBeenCalled();
+        handler.update();
+        handler.update();
+        expect(execute).toHaveBeenCalledTimes(1);
+        handler.unbind('click');
+        target.click();
+        handler.update();
+        expect(execute).toHaveBeenCalledTimes(1);
+    } finally {
+        handler.destroy();
+    }
+});
+
 describe('keyboard bindings', () => {
     let target: HTMLElement;
     let handler: InputsHandler;
