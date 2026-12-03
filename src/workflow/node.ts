@@ -13,6 +13,9 @@ export class Node {
 
     private callback: Callback;
     #isDestroyed = false;
+    get isDestroyed() {
+        return this.#isDestroyed;
+    }
 
     #parents: Array<Node> = [];
     get parents() {
@@ -42,8 +45,8 @@ export class Node {
             throw new Error('A node cannot list the same child twice');
         }
 
-        for (const parent of parents) parent.checkLinksAreEditable();
-        for (const child of children) child.checkLinksAreEditable();
+        for (const parent of parents) this.checkCanLink(parent);
+        for (const child of children) this.checkCanLink(child);
 
         this.#label = nodeRegistrar.registerLabel(label);
 
@@ -60,14 +63,14 @@ export class Node {
         return node.#parents.includes(this);
     }
 
-    private checkLinksAreEditable() {
-        if (pipelineRegistrar.ownsNode(this)) throw Error('Cannot change links on a node owned by a pipeline');
-    }
-
     private checkLinkChange(node: Node) {
         if (node === this) throw Error('Nodes cannot be linked to themselves');
-        this.checkLinksAreEditable();
-        node.checkLinksAreEditable();
+        if (pipelineRegistrar.ownsNode(this) || pipelineRegistrar.ownsNode(node)) throw Error('Cannot change links on a node owned by a pipeline');
+    }
+
+    private checkCanLink(node: Node) {
+        if (this.#isDestroyed || node.#isDestroyed) throw Error('Cannot link a destroyed node');
+        this.checkLinkChange(node);
     }
 
     private hasParentLink(parent: Node) {
@@ -75,7 +78,7 @@ export class Node {
     }
 
     linkParent(parent: Node) {
-        this.checkLinkChange(parent);
+        this.checkCanLink(parent);
         if (this.hasParentLink(parent)) throw Error(`Linking Parent node ${parent.label} has failed`);
 
         this.#parents.push(parent);
@@ -95,7 +98,7 @@ export class Node {
     }
 
     linkChild(child: Node) {
-        this.checkLinkChange(child);
+        this.checkCanLink(child);
         if (this.hasChildLink(child)) throw Error(`Linking Child node ${child.label} has failed`);
 
         this.#children.push(child);

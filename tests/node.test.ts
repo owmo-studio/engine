@@ -142,6 +142,28 @@ describe('Node', () => {
         node.destroy();
     });
 
+    test.each(['linkParent', 'linkChild'] as const)('%s rejects destroyed nodes at either end of the link', link => {
+        const destroyed = new Node({callback});
+        const live = new Node({callback});
+        destroyed.destroy();
+        expect(() => live[link](destroyed)).toThrow(/destroyed node/i);
+        expect(() => destroyed[link](live)).toThrow(/destroyed node/i);
+        expect(live.parents).toEqual([]);
+        expect(live.children).toEqual([]);
+        live.destroy();
+    });
+
+    test.each(['parents', 'children'] as const)('rejects destroyed constructor %s without linking other nodes or reserving a label', side => {
+        const live = new Node({callback});
+        const destroyed = new Node({callback});
+        destroyed.destroy();
+        expect(() => new Node({label: 'retry', callback, [side]: [live, destroyed]})).toThrow(/destroyed node/i);
+        expect(live.parents).toEqual([]);
+        expect(live.children).toEqual([]);
+        new Node({label: 'retry', callback}).destroy();
+        live.destroy();
+    });
+
     test('destroying an old node twice leaves its replacement in control of the label', () => {
         const params = {label: 'draw', callback};
         const original = new Node(params);

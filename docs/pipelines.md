@@ -38,7 +38,7 @@ Include every connected node in the constructor. A node belongs to one pipeline.
 
 The pipeline takes a read-only copy of the node list. You can inspect and iterate `pipeline.nodes`, but you cannot add, remove, or reorder its entries. Editing the original array does not change the pipeline.
 
-Use the node link and unlink methods while building a graph; `node.parents` and `node.children` return read-only snapshots. Once pipeline construction succeeds, links involving any of its nodes are fixed, even when called from a node outside the pipeline. Use `pipeline.destroy()` rather than destroying a member node directly.
+Use the node link and unlink methods while building a graph; `node.parents` and `node.children` return read-only snapshots. Once pipeline construction succeeds, links involving any of its nodes are fixed, even when called from a node outside the pipeline. Use `pipeline.destroy()` rather than destroying a member node directly. A destroyed node cannot be linked or added to another pipeline. Create a new node to reuse its label.
 
 Omit `label` on a node or pipeline to generate eight lowercase hexadecimal characters independently of the artwork’s random sequence. Generated node labels avoid live node labels, and generated pipeline labels avoid live pipeline labels. A node’s label is read-only after construction. Use `pipeline.outputs[node.label]` for lookup, or supply an explicit node label for a key that stays stable across runs.
 

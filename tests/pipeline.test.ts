@@ -124,6 +124,18 @@ describe('Pipeline', () => {
         expect(leaf.parents).toHaveLength(0);
     });
 
+    test('rejects a destroyed node without claiming the live replacement with the same label', () => {
+        const original = new Node({label: 'stage', callback});
+        original.destroy();
+        const replacement = new Node({label: 'stage', callback: () => ({drawn: true})});
+        expect(() => new Pipeline({nodes: [replacement, original]})).toThrow(/destroyed node/i);
+
+        const pipeline = new Pipeline({nodes: [replacement]});
+        pipeline.execute();
+        expect(pipeline.outputs.stage).toEqual({drawn: true});
+        pipeline.destroy();
+    });
+
     test('failed construction leaves standalone nodes editable and labels available', () => {
         const member = new Node({callback});
         const pipeline = new Pipeline({nodes: [member]});

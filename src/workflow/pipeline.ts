@@ -48,6 +48,7 @@ export class Pipeline {
 
         const pipelineNodes = new Set(this.#nodes);
         for (const node of pipelineNodes) {
+            if (node.isDestroyed) throw Error(`Cannot add destroyed node ${node.label} to a pipeline`);
             if (pipelineRegistrar.ownsNode(node)) throw Error('Nodes can only belong to a single Pipeline');
         }
 
