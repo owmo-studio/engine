@@ -15,3 +15,17 @@ test('visits each render bucket with its pixel bounds and matching UV transform'
         [{xmin: 128, xmax: 256, ymin: 128, ymax: 256}, [0.5, 0.5], [0.5, 0.5]],
     ]);
 });
+
+test('a partial edge bucket keeps its full square bounds and UV transform', () => {
+    const resolution = {width: 300, height: 200, aspectRatio: 1.5, devicePixelRatio: 1};
+    const grid = new RenderBuckets({bucketSize: 128, resolution});
+    expect(grid.buckets).toHaveLength(6);
+
+    const edge = grid.buckets[5];
+    expect(edge.size).toBe(128);
+    expect(edge.pixelBounds).toEqual({xmin: 256, xmax: 384, ymin: 128, ymax: 256});
+    expect(edge.uvOffset()).toEqual([256 / 300, 128 / 200]);
+    const [uScale, vScale] = edge.uvScale();
+    expect(uScale).toBeCloseTo(128 / 300);
+    expect(vScale).toBeCloseTo(128 / 200);
+});

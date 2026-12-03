@@ -56,6 +56,18 @@ For an offline render with artwork-controlled completion, pass `samples: Infinit
 
 Unknown engine options fail validation in both sources. Put artwork-specific URL settings in ordinary query parameters. For example, the artwork can read `?imageKey=001` with `new URLSearchParams(location.search).get('imageKey')` to retain the leading zeros.
 
+## Rendering in buckets
+
+`RenderBuckets` divides a resolution into square tiles. Even at the right and bottom edges, `bucket.pixelBounds` and `bucket.uvScale()` describe the full square, not just the part inside the canvas. The upper UV bounds can exceed 1.
+
+For a 300 × 200 drawing buffer with 128-pixel buckets, the last bucket starts at (256, 128). Keep the 128 × 128 tile viewport and UV transform for sampling, but draw or copy only the visible 44 × 72 pixels. To get the visible dimensions of any bucket:
+
+```js
+const {xmin, ymin} = bucket.pixelBounds;
+const width = Math.min(bucket.size, resolution.width - xmin);
+const height = Math.min(bucket.size, resolution.height - ymin);
+```
+
 ## Render reporting
 
 Engine is silent by default. To print progress and total duration, import `consoleReporter` from `@owmo/engine` and assign `engine.reporter = consoleReporter` before calling `run()`. The preset prints realtime FPS or finite offline sample progress, and skips per-tick output for unbounded offline renders.
