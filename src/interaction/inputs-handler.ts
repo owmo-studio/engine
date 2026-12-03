@@ -184,6 +184,9 @@ export class InputsHandler implements Entity {
         }
         this.blurWindow?.removeEventListener('blur', this.releaseHeldKeys);
         this.eventListeners = {};
+        for (const bind of Object.values(this.binds)) {
+            if (bind.state) bind.state = null;
+        }
         this.binds = {};
         this.commandsToExecute.length = 0;
         this.deferredStateChanges.clear();

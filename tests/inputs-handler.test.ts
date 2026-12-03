@@ -17,6 +17,31 @@ describe('input target registration', () => {
         replacement.destroy();
     });
 
+    test.each(['hold', 'down'] as const)('a reused %s binding waits for fresh input after handler destruction', keyAction => {
+        const target = document.createElement('div');
+        const handler = new InputsHandler({target});
+        const execute = jest.fn();
+        const bind: Bind = {input: 'Space', keyAction, command: {execute}};
+        handler.bind(bind);
+        target.dispatchEvent(new KeyboardEvent('keydown', {code: 'Space'}));
+        if (keyAction === 'hold') handler.update();
+        expect(bind.state).toBe(true);
+        handler.destroy();
+        execute.mockClear();
+
+        const replacement = new InputsHandler({target});
+        try {
+            replacement.bind(bind);
+            replacement.update();
+            expect(execute).not.toHaveBeenCalled();
+            target.dispatchEvent(new KeyboardEvent('keydown', {code: 'Space'}));
+            replacement.update();
+            expect(execute).toHaveBeenCalledTimes(1);
+        } finally {
+            replacement.destroy();
+        }
+    });
+
     test('a destroyed handler cannot add listeners after its replacement binds Space', () => {
         const target = document.createElement('canvas');
         const original = new InputsHandler({target});
