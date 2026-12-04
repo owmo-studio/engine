@@ -1,7 +1,7 @@
 {
     "name": "@owmo/engine",
     "description": "A TypeScript engine for constructing canvas-based render pipelines, offering a framework for rendering realtime or frame based outputs.",
-    "version": "0.8.0",
+    "version": "1.0.0",
     "files": [
         "dist",
         "src",

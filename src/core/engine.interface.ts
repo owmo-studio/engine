@@ -7,9 +7,10 @@ export type RenderMethod = 'realtime' | 'offline';
 
 export interface ExportInfo {
     durationMs: number;
+    exported: boolean;
 }
 
-export type TickInfo = {frame: number; durationMs: number} & (
+export type TickInfo = {state: EngineState; frame: number; durationMs: number} & (
     | {renderMethod: 'realtime'; fps: number}
     | {renderMethod: 'offline'; sample: number; samples: number}
 );

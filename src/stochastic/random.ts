@@ -43,7 +43,7 @@ export class Random {
     // Returns a random hash formatted string
     static generateHashSeed() {
         const chars = '0123456789abcdef';
-        let hash = '0x';
+        let hash = '';
         for (let i = 64; i > 0; --i) hash += chars[Math.floor(Math.random() * chars.length)];
         return hash;
     }

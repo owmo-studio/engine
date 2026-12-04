@@ -50,6 +50,15 @@ describe('Random', () => {
         expect(new Random({seed}).dec()).toBe(word / 0x100000000);
     });
 
+    const entropyHash = '6c0827efe6858a70bd1fcdbafc489156ebf3f1129de0e66d40373821387047c9';
+    test.each([
+        ['0x' + entropyHash, [2529927282, 3067100418, 672625668]],
+        [entropyHash, [3227283912, 618353618, 3310689572]],
+    ] as const)('preserves the seeded sequence for %s', (seed, expectedWords) => {
+        const random = new Random({seed});
+        for (const word of expectedWords) expect(random.dec()).toBe(word / 0x100000000);
+    });
+
     test('rejects reversed integer bounds and out-of-range probabilities', () => {
         const random = new Random({seed: 0});
         expect(() => random.int(10, 1)).toThrow(/int\(\) requires/);
@@ -83,6 +92,6 @@ describe('Random', () => {
     test('generates numeric seeds with the requested digit count and a 64-digit hex hash seed', () => {
         expect(String(Random.generateSeed())).toMatch(/^\d{10}$/);
         expect(String(Random.generateSeed(6))).toMatch(/^\d{6}$/);
-        expect(Random.generateHashSeed()).toMatch(/^0x[0-9a-f]{64}$/);
+        expect(Random.generateHashSeed()).toMatch(/^[0-9a-f]{64}$/);
     });
 });

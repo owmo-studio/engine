@@ -1,17 +1,29 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 (2026-12-04)
 
-- Added read-only `engine.state` with `isHeadless`, `isFullscreen`, `phase`, `renderMethod`, `seed`, and `resolution`. Move reads of `engine.seed`, `engine.resolution`, and `engine.isFullscreen()` to the corresponding state properties. A retained state reference reflects later changes.
-- The resolved `engine.config` is read-only. Offline renders can set `samples: Infinity` at initialization and call `finishAndExport()` when ready.
-- Replaced `logRenderInfo` with an optional reporter. Assign `engine.reporter = consoleReporter` for console output, or assign a reporter with `onTickEnd` and/or `onExportComplete` callbacks.
-- Removed `engine.config.userConfig`. Unknown properties in `init()` and in the URL’s `config` object now fail validation. Move artwork settings into artwork code or ordinary URL parameters.
-- Automatic node and pipeline labels now use eight random lowercase hexadecimal characters. Use explicit node labels for pipeline output keys that need to stay stable across runs.
-- Replaced `entityManager.delist(entity)` with `queueDestroy(entity)`. Before `run()`, removal calls the entity’s `destroy()` hook immediately. During a run it queues cleanup for the next tick. Shutdown handles any pending removals.
-- Keyboard bindings use physical `KeyboardEvent.code` values. Migrate `a` to `KeyA`, `1` to `Digit1`, and `Shift` to `ShiftLeft` or `ShiftRight`. `Space` and `Semicolon` now fire across layouts.
-- Removed the `prng` option and its `PRNG_TYPE` selector type. Supplying `prng` now throws, including an explicit `prng: 'sfc32'`. Use `new Random({seed})` for the existing seeded sequence or `new Random({})` to generate a seed.
-- Renamed the exported `PipelieneParams` type to `PipelineParams` and removed the unused public `PRNG` interface.
-- TypeScript bindings accept the supported key actions (`down`, `up`, `hold`). Node callbacks receive a parameters object on every invocation.
+### Migrating from 0.8.0
+
+- **Engine state.** Move reads of `engine.seed`, `engine.resolution`, and `engine.isFullscreen()` to `engine.state.seed`, `engine.state.resolution`, and `engine.state.isFullscreen`. The read-only state also exposes `phase`, `renderMethod`, and `isHeadless`. A retained state reference reflects later changes.
+- **Configuration.** Set render options at initialization. The resolved `engine.config` is read-only. Engine validates the options in `init()` and the URL’s `config` object independently before applying URL overrides. Unknown keys and invalid values in either source reject initialization. Move application-specific settings out of `engine.config.userConfig` and read custom URL parameters in your application. See the [configuration reference](docs/configuration.md).
+- **Randomness.** Use `new Random({seed})` for a reproducible sequence or `new Random({})` for a generated seed. Engine supports one generator, `sfc32`. Remove the `prng` option, including an explicit `prng: 'sfc32'`. The `sfc64` and `sfc128` implementations and the `PRNG_TYPE` and `PRNG` exports have been removed.
+- **Saved seeds.** `Random.generateHashSeed()` now returns 64 lowercase hexadecimal digits without a prefix. Engine and `Random` use this format when generating their own seeds. Existing `sfc32` sequences replay with the exact original value and type. Keep any leading zeros and `0x` in an archived seed string.
+- **Input.** Bind physical keys using `KeyboardEvent.code`, with `down`, `up`, or `hold` as the action. Migrate `a` to `KeyA`, `1` to `Digit1`, and `Shift` to `ShiftLeft` or `ShiftRight`. Use `Space` and `Semicolon` for those physical keys across keyboard layouts.
+- **Entities.** Replace `entityManager.delist(entity)` with `entityManager.queueDestroy(entity)`. Before `run()`, removal calls the entity’s `destroy()` hook immediately. During a run, Engine processes removals at the start of the next tick. Teardown handles any pending removals.
+- **Pipelines.** Build all node links before constructing the pipeline. The pipeline owns its nodes and fixes their membership and links until destruction. Automatic node and pipeline labels now use eight lowercase hexadecimal characters. Give a node an explicit label when reading its output by name. Rename the TypeScript type `PipelieneParams` to `PipelineParams`. Node callbacks receive a parameters object on every invocation.
+- **Reporting.** Replace `logRenderInfo` with `engine.reporter = consoleReporter` for console output. Custom reporters can implement `onTickEnd`, `onExportComplete`, or both.
+
+### Rendering
+
+- Offline renders accept `samples: Infinity` in `init()`. Call `finishAndExport()` when the render is ready.
+- The console reporter prints FPS on the first completed realtime frame and at most once per second afterward. Offline, it prints the frame and progress for every sample, including unbounded renders. The final line reads `Completed` with the default export hook or `Exported` when an application hook resolves. Custom reporters receive the same distinction in `onExportComplete({durationMs, exported})`.
+
+### Fixes
+
+- Canvas sizing checks both drawing-buffer dimensions before assigning either axis. Offline frame zero has a timestamp of exactly zero, and initialization rejects timestamps that overflow.
+- Failed node construction leaves its label and links available for a retry. Repeated destruction preserves a replacement node’s label. Destroyed nodes cannot be linked or added to a pipeline.
+- Unbinding or destroying an input handler clears held and deferred binding state. A destroyed handler rejects new bindings, and click bindings work in browsers without `PointerEvent`.
+- Removing a `NaN` record from a registrar preserves neighboring records.
 
 ## 0.8.0 (2026-12-02)
 

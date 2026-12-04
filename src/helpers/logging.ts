@@ -1,4 +1,6 @@
-import type {Reporter} from '../core/engine.interface';
+import type {EngineState, Reporter} from '../core/engine.interface';
+
+const lastRealtimeLogMs = new WeakMap<EngineState, number>();
 
 function formatElapsedTime(elapsedTime: number) {
     const totalSeconds = Math.floor(elapsedTime / 1000);
@@ -11,13 +13,21 @@ function formatElapsedTime(elapsedTime: number) {
 export const consoleReporter = {
     onTickEnd(info) {
         if (info.renderMethod === 'realtime') {
-            console.log(`FPS: ${info.fps}, Frame: ${info.frame}`);
-        } else if (info.samples !== Infinity) {
-            const percent = Math.floor((info.sample / info.samples) * 100);
-            console.log(`Render > Sample: ${info.sample} / ${info.samples} | ${formatElapsedTime(info.durationMs)} | ${percent}%`);
+            const previous = lastRealtimeLogMs.get(info.state);
+            if (previous !== undefined && info.durationMs - previous < 1000) return;
+            lastRealtimeLogMs.set(info.state, info.durationMs);
+            console.log(`Realtime | Frame ${info.frame} | ${info.fps.toFixed(1)} FPS`);
+            return;
         }
+
+        let progress = `Sample ${info.sample}`;
+        if (info.samples !== Infinity) {
+            const percent = Math.floor((info.sample / info.samples) * 100);
+            progress += `/${info.samples} (${percent}%)`;
+        }
+        console.log(`Offline | Frame ${info.frame} | ${progress} | ${formatElapsedTime(info.durationMs)}`);
     },
-    onExportComplete({durationMs}) {
-        console.log(`Render > Total Time: ${formatElapsedTime(durationMs)}`);
+    onExportComplete({durationMs, exported}) {
+        console.log(`${exported ? 'Exported' : 'Completed'} | Total time: ${formatElapsedTime(durationMs)}`);
     },
 } satisfies Reporter;

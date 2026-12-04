@@ -281,7 +281,7 @@ describe('Engine rendering', () => {
             await expect(engine.init({renderMethod: 'realtime'})).rejects.toThrow(new RegExp(`Invalid ${option} .* in URL config`));
         });
 
-        test.each([0, '', '001', -1.5])('preserves the exact seed %p from artwork and URL config', async seed => {
+        test.each([0, '', '001', -1.5, '0x00Ab', '00Ab'])('preserves the exact seed %p from artwork and URL config', async seed => {
             await engine.init({seed});
             expect(engine.state.seed).toBe(seed);
             engine.shutdown();

@@ -66,7 +66,7 @@ describe('Engine', () => {
         await engine.init();
         expect(engine.canvas).toBeInstanceOf(HTMLCanvasElement);
         expect(engine.state.resolution).toEqual({width: 200, height: 100, aspectRatio: 2, devicePixelRatio: 2});
-        expect(engine.state.seed).toMatch(/^0x[0-9a-f]{64}$/);
+        expect(engine.state.seed).toMatch(/^[0-9a-f]{64}$/);
         expect(engine.config.seed).toBe(engine.state.seed);
         expect(engine.state.renderMethod).toBe('realtime');
         expect([engine.canvas.width, engine.canvas.height]).toEqual([200, 100]);

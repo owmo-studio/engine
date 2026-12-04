@@ -14,6 +14,8 @@ import type {EngineOutcome, EnginePhase} from './engine.types';
 import {createFPSCalculator} from '../helpers/fps';
 import * as ERR from './engine.errors';
 
+const defaultExport = async () => {};
+
 class Engine {
     readonly #state = createEngineState({
         getPhase: () => this.phase,
@@ -110,7 +112,7 @@ class Engine {
     }
 
     reporter?: Reporter;
-    export: () => Promise<void> = async () => {};
+    export: () => Promise<void> = defaultExport;
 
     async run() {
         if (this.phase === 'new') throw new Error(ERR.NOT_INITIALIZED);
@@ -193,9 +195,9 @@ class Engine {
         const {renderMethod, samples} = this.#config;
         const durationMs = Clock.now() - this.runStartedAt;
         if (renderMethod === 'realtime') {
-            this.reporter.onTickEnd({renderMethod, frame, fps, durationMs});
+            this.reporter.onTickEnd({state: this.state, renderMethod, frame, fps, durationMs});
         } else {
-            this.reporter.onTickEnd({renderMethod, frame, sample, samples, durationMs});
+            this.reporter.onTickEnd({state: this.state, renderMethod, frame, sample, samples, durationMs});
         }
     }
 
@@ -210,8 +212,9 @@ class Engine {
         this.phase = 'exporting';
         try {
             this.cancelFrame();
-            await this.export();
-            this.reporter?.onExportComplete?.({durationMs: Clock.now() - this.runStartedAt});
+            const exportHook = this.export;
+            await exportHook.call(this);
+            this.reporter?.onExportComplete?.({durationMs: Clock.now() - this.runStartedAt, exported: exportHook !== defaultExport});
         } catch (error) {
             this.finalize('error', [error]);
             return;

@@ -95,13 +95,13 @@ describe('Engine shutdown', () => {
         nextFrame();
         nextFrame();
         expect(onTickEnd.mock.calls).toEqual([
-            [{renderMethod: 'offline', frame: 9, sample: 1, samples: Infinity, durationMs: 10}],
-            [{renderMethod: 'offline', frame: 9, sample: 2, samples: Infinity, durationMs: 20}],
+            [{state: engine.state, renderMethod: 'offline', frame: 9, sample: 1, samples: Infinity, durationMs: 10}],
+            [{state: engine.state, renderMethod: 'offline', frame: 9, sample: 2, samples: Infinity, durationMs: 20}],
         ]);
         expect(onExportComplete).not.toHaveBeenCalled();
         engine.finishAndExport();
         await run;
-        expect(onExportComplete.mock.calls).toEqual([[{durationMs: 70}]]);
+        expect(onExportComplete.mock.calls).toEqual([[{durationMs: 70, exported: true}]]);
         expect(frames.size).toBe(0);
     });
 
@@ -123,31 +123,59 @@ describe('Engine shutdown', () => {
         expect(reporter.onExportComplete).not.toHaveBeenCalled();
     });
 
-    test('a custom reporter can extend the console preset for realtime renders', async () => {
+    test('a custom reporter receives every realtime frame while the shared preset logs once per second per run', async () => {
         const log = jest.spyOn(console, 'log').mockImplementation(() => {});
-        const onFinished = jest.fn();
-        await engine.init();
-        engine.reporter = {
-            ...consoleReporter,
-            onExportComplete(info) {
-                consoleReporter.onExportComplete(info);
-                onFinished(info.durationMs);
-            },
+        let now = 0;
+        jest.spyOn(Clock, 'now').mockImplementation(() => now);
+        for (let runIndex = 0; runIndex < 2; runIndex++) {
+            engine = new Engine();
+            await engine.init();
+            const observedFrames: number[] = [];
+            engine.reporter = {
+                ...consoleReporter,
+                onTickEnd(info) {
+                    observedFrames.push(info.frame);
+                    consoleReporter.onTickEnd(info);
+                },
+            };
+            const run = engine.run();
+            for (const delta of [16, 999, 1, 1]) {
+                now += delta;
+                nextFrame();
+            }
+            engine.finishAndExport();
+            await run;
+            expect(observedFrames).toEqual([1, 2, 3, 4]);
+            expect(log.mock.calls).toEqual([['Realtime | Frame 1 | 62.5 FPS'], ['Realtime | Frame 3 | 3.0 FPS'], ['Completed | Total time: 00:00:01']]);
+            log.mockClear();
+        }
+    });
+
+    test.each([3, Infinity])('the console preset reports offline progress for a render with %s samples', async samples => {
+        const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+        let now = 0;
+        jest.spyOn(Clock, 'now').mockImplementation(() => now);
+        await engine.init({renderMethod: 'offline', frame: 7, samples});
+        engine.reporter = consoleReporter;
+        engine.export = async () => {
+            now = 8263999;
         };
         const run = engine.run();
         nextFrame();
-        engine.finishAndExport();
+        now = 991500;
+        nextFrame();
+        if (samples === Infinity) engine.finishAndExport();
+        else nextFrame();
         await run;
-        expect(log.mock.calls).toEqual([[expect.stringMatching(/^FPS: .+, Frame: 1$/)], [expect.stringMatching(/^Render > Total Time:/)]]);
-        expect(onFinished).toHaveBeenCalledWith(expect.any(Number));
-    });
-
-    test('the console preset reports completed finite samples and skips unbounded progress', () => {
-        const log = jest.spyOn(console, 'log').mockImplementation(() => {});
-        const tick = {renderMethod: 'offline', frame: 0, sample: 2, samples: 2, durationMs: 1000} as const;
-        consoleReporter.onTickEnd({...tick, samples: Infinity});
-        consoleReporter.onTickEnd(tick);
-        expect(log.mock.calls).toEqual([['Render > Sample: 2 / 2 | 00:00:01 | 100%']]);
+        const expectedProgress =
+            samples === Infinity
+                ? ['Offline | Frame 7 | Sample 1 | 00:00:00', 'Offline | Frame 7 | Sample 2 | 00:16:31']
+                : [
+                      'Offline | Frame 7 | Sample 1/3 (33%) | 00:00:00',
+                      'Offline | Frame 7 | Sample 2/3 (66%) | 00:16:31',
+                      'Offline | Frame 7 | Sample 3/3 (100%) | 00:16:31',
+                  ];
+        expect(log.mock.calls.map(([line]) => line)).toEqual([...expectedProgress, 'Exported | Total time: 02:17:43']);
     });
 
     test('the retained one-sample canvas has the same page layout and custom CSS at done as during the draw', async () => {

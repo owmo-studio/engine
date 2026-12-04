@@ -1,6 +1,6 @@
 # Rendering a still
 
-Use `renderMethod: 'offline'` for a render with a fixed resolution, frame time, and sample count. This browser module draws one seeded mark per sample and leaves the finished canvas on the page.
+Use `renderMethod: 'offline'` for a render with a fixed resolution, frame time, and sample count. This browser module draws one seeded mark per sample and leaves the finished render on the page.
 
 ```js
 import {Engine, Random} from '@owmo/engine';
@@ -36,25 +36,26 @@ engine.entityManager.register({
 await engine.run();
 ```
 
-## Resolution and time
+The example leaves the finished image on the canvas. To save the 512 × 512 still as a PNG, insert this export hook immediately before `await engine.run()`. After the last sample, the hook asks the browser to download the image.
 
-With `fitMode: 'exact'`, width and height are CSS dimensions. Set `devicePixelRatio: 1` when the requested dimensions are the desired output pixels. The engine fixes the drawing-buffer size during initialization. Registered entities receive the resolution on the first tick, before drawing.
+```js
+engine.export = async () => {
+    const link = document.createElement('a');
+    link.download = `study-${engine.config.frame}.png`;
+    link.href = engine.canvas.toDataURL('image/png');
+    link.click();
+};
+```
 
-Supplied `width`, `height`, `aspectRatio`, and `devicePixelRatio` must be finite positive numbers. Fractional values are supported. `canvasPadding` accepts finite numbers from 0 through 0.5, inclusive. After fitting, scaling, padding, and rounding down, each drawing-buffer dimension must be between 1 and 2,147,483,647 pixels, inclusive. This is the range the engine accepts for canvas dimensions. The browser and rendering device determine which sizes an artwork can render.
+## Resolution, seed, and samples
 
-Samples count from 1. All samples of a frame receive the same `elapsedTime` in milliseconds. Frame zero receives exactly `0`. For other frames, the engine calculates `(1000 / framerate) * frame` and rejects the render during `init()` if the result is non-finite. To render a sequence, create an engine for each frame and supply its frame index, framerate, and seed. To reproduce an artwork, keep its package version, seed, render settings, and artwork source together.
+For an exact output size, use `fitMode: 'exact'` and `devicePixelRatio: 1`. The drawing buffer then matches the requested width and height in pixels and stays fixed throughout the offline render.
 
-For batch rendering, the page can accept a URL-encoded JSON object in the `config` query parameter. Its properties override the values passed to `init()`, so a host can supply a frame, seed, or dimensions without editing the artwork.
+Initialize `Random` with `engine.state.seed` after initialization so it uses the resolved seed, including a URL override. Keep the seed, render settings, project source, and engine version together to reproduce the render. See the [configuration reference](configuration.md) for defaults and URL parameters.
 
-Call `init()` or pass an options object. An empty object (`{}`) is valid in either source. A present but empty `?config=` fails validation.
+Each offline tick draws one sample of the same frame. In the example, samples 1 through 64 each add one mark to the canvas. All receive the same `elapsedTime`. To render a sequence of stills, initialize a fresh engine for each frame with the same seed and framerate and a new frame index.
 
-Both sources accept a string or finite number for `seed` and a string for `css`. Seeds retain their exact value and type, including `0`, `''`, and `'001'`. An empty URL `css` string clears the artwork’s custom CSS. To use an existing canvas, pass the `HTMLCanvasElement` directly to `init()`. Omit `canvas` from the URL config.
-
-Both sources are validated before overrides are applied. Once initialized, `engine.config` is a read-only snapshot of the resolved settings. The canvas it references remains drawable. Use `'offline'` or `'realtime'` for `renderMethod`, and `'fill'`, `'aspect'`, or `'exact'` for `fitMode`. If supplied, `frame` must be a safe integer (negative frames are valid), `samples` a positive safe integer or positive `Infinity`, and `framerate` a finite positive number. These rules also apply in realtime mode.
-
-For an offline render with artwork-controlled completion, pass `samples: Infinity` to `init()` in JavaScript. Each tick renders another sample at the same frame time until the artwork calls `finishAndExport()` or cancels with `shutdown()`. If using URL config, omit `samples` to preserve the artwork's choice. JSON serializes `Infinity` as `null`, which fails sample validation.
-
-Unknown engine options fail validation in both sources. Put artwork-specific URL settings in ordinary query parameters. For example, the artwork can read `?imageKey=001` with `new URLSearchParams(location.search).get('imageKey')` to retain the leading zeros.
+If your application decides when the render is complete, set `samples: Infinity` in `init()`. Call `finishAndExport()` when the result is ready or `shutdown()` to cancel.
 
 ## Rendering in buckets
 
@@ -70,11 +71,25 @@ const height = Math.min(bucket.size, resolution.height - ymin);
 
 ## Render reporting
 
-Engine is silent by default. To print progress and total duration, import `consoleReporter` from `@owmo/engine` and assign `engine.reporter = consoleReporter` before calling `run()`. The preset prints realtime FPS or finite offline sample progress, and skips per-tick output for unbounded offline renders.
+Engine is silent by default. To print progress and total duration, import `consoleReporter` from `@owmo/engine` and assign `engine.reporter = consoleReporter` before calling `run()`.
 
-A reporter may supply either synchronous callback or both. `onTickEnd(info)` runs after all entities finish a successful tick, including the last tick before export. It receives `renderMethod`, `frame`, and `durationMs`, plus `fps` in realtime or `sample` and `samples` offline. `onExportComplete({durationMs})` runs once after the artwork's export promise resolves. Durations measure milliseconds since `run()` began and include work through the callback's reporting point.
+Offline, the preset prints the configured frame index and elapsed time for every completed sample. A finite render includes the sample target and percentage. With `samples: Infinity`, the count continues until your application ends the render.
 
-For an artwork that reports its own tile progress, select just the export callback. A custom reporter can also call either preset function directly.
+| Run                                      | Example console line                                 |
+| ---------------------------------------- | ---------------------------------------------------- |
+| Finite offline                           | `Offline \| Frame 7 \| Sample 2/3 (66%) \| 00:16:31` |
+| Unbounded offline                        | `Offline \| Frame 7 \| Sample 2 \| 00:16:31`         |
+| Finished with the default export hook    | `Completed \| Total time: 00:25:03`                  |
+| Finished with an application export hook | `Exported \| Total time: 02:17:43`                   |
+
+A custom reporter can supply either synchronous callback or both.
+
+- `onTickEnd(info)` runs after every successful tick, including the last one before export. It receives the live `engine.state` reference as `state`, plus `renderMethod`, `frame`, and `durationMs`. Realtime ticks include `fps`. Offline ticks include `sample` and `samples`.
+- `onExportComplete({durationMs, exported})` runs once after the export hook resolves and before teardown. `exported` is true when your application's hook resolved and false when Engine used its default empty hook. Your hook determines what gets saved. Cancellation before export and a rejected export both skip this callback.
+
+Both durations count milliseconds since `run()` began. The final duration includes the time spent in the export hook. The preset displays elapsed time in whole hours, minutes, and seconds.
+
+If your application reports its own tile progress, select just the export callback. A custom reporter can also call either preset function directly.
 
 ```js
 import {Engine, consoleReporter} from '@owmo/engine';
@@ -90,10 +105,10 @@ engine.reporter = {
 
 ## Export and teardown
 
-Assign an async function to `engine.export` before calling `run()` to save the image or other output. The engine awaits that function after the final sample and before destroying entities in reverse registration order. Put texture, buffer, and other artwork cleanup in each entity’s `destroy` method.
+The engine awaits `engine.export()` after the final sample and before destroying entities in reverse registration order. Use each entity’s `destroy` method to release the textures, buffers, and other resources it owns.
 
 - `finishAndExport()` requests an early finish. During a frame it lets the frame complete. Between frames it exports the last completed frame. If the first draw is queued, that draw happens first.
 - `shutdown()` cancels queued work. A callback already executing can return, and an export in progress can settle.
 - Await the promise from `run()`. Completion and cancellation resolve after cleanup. A processing, export, or cleanup failure rejects. Use a fresh engine for the next run.
 
-An iframe host can listen for the engine’s message to `window.parent`. The message has `type: 'status'` and `data` of `'done'`, `'cancelled'`, or `'error'`. Errors include a string `message`. Match the message source to the artwork iframe and capture the canvas on `'done'`. With `keepCanvasOnDestroy: true`, the canvas retains its final dimensions and page styling. Removing it releases its stylesheet, and initializing another render on the same canvas replaces the previous stylesheet.
+An iframe host can listen for the engine’s message to `window.parent`. The message has `type: 'status'` and `data` of `'done'`, `'cancelled'`, or `'error'`. Errors include a string `message`. Match the message source to the iframe running your application and capture the canvas on `'done'`. With `keepCanvasOnDestroy: true`, the canvas retains its final dimensions and page styling. Removing it releases its stylesheet, and initializing another render on the same canvas replaces the previous stylesheet.

@@ -1,6 +1,6 @@
 # Interactive rendering
 
-The default render method is `'realtime'`. This browser module draws a moving dot. Press the **P** key (US layout position) to reverse its direction or **Escape** to end the session.
+In the default `'realtime'` mode, Engine runs your application on the browser’s animation frames. This example draws a dot orbiting the center of the canvas. Press **P** (US layout position) to reverse the orbit or **Escape** to end the session.
 
 ```js
 import {Engine} from '@owmo/engine';
@@ -12,36 +12,69 @@ const ctx = engine.canvas.getContext('2d');
 let angle = 0;
 let direction = 1;
 
-engine.inputsHandler.bind({
-    input: 'KeyP',
-    keyAction: 'down',
-    command: {
-        execute: () => {
-            direction *= -1;
-        },
+const reverseOrbit = {
+    execute() {
+        direction *= -1;
     },
-});
+};
+engine.inputsHandler.bind({input: 'KeyP', keyAction: 'down', command: reverseOrbit});
 engine.inputsHandler.bind({
     input: 'Escape',
     keyAction: 'down',
     command: {execute: () => engine.shutdown()},
 });
 
-engine.entityManager.register({
+const dot = {
     update({deltaTime}) {
         angle += (direction * deltaTime) / 1000;
     },
     execute({resolution: {width, height}}) {
+        const radius = Math.min(width, height) * 0.35;
+        const x = width / 2 + radius * Math.cos(angle);
+        const y = height / 2 + radius * Math.sin(angle);
         ctx.clearRect(0, 0, width, height);
         ctx.fillStyle = '#e6a55a';
         ctx.beginPath();
-        ctx.arc(width * (0.5 + 0.35 * Math.cos(angle)), height / 2, 8, 0, Math.PI * 2);
+        ctx.arc(x, y, 8, 0, Math.PI * 2);
         ctx.fill();
     },
-});
+};
 
+engine.entityManager.register(dot);
 await engine.run();
 ```
+
+## The frame loop
+
+Press **P** while the dot is moving clockwise. On the next tick, the reversal takes effect in three steps.
+
+1. **Input.** Engine runs `reverseOrbit.execute()` before updating the dot. On the first press, `direction` changes from `1` to `-1`.
+2. **Update.** `dot.update()` advances the angle using the time since the previous frame. If 16 ms elapsed, it subtracts 0.016 radians. Using `deltaTime` keeps the angular speed at one radian per second across different refresh rates.
+3. **Draw.** In the same frame, `dot.execute()` clears the canvas and draws the dot at the new angle. It uses the current drawing-buffer dimensions to keep the orbit centered after a resize.
+
+Register entities after `init()`. When `run()` starts, Engine calls `start()` once on each active entity. Each tick then follows this order.
+
+`queued destruction` → `resize` (first tick or pending resize) → `input` → `update` → `lateUpdate` → `execute` → `finish`
+
+Engine completes each phase for all active entities in registration order before starting the next. For example, a camera in `lateUpdate()` can read a position that another entity set in `update()` that frame. Hooks run synchronously. The [configuration reference](configuration.md) covers canvas sizing and resize timing.
+
+## Input
+
+Bind keyboard commands with the physical key’s `KeyboardEvent.code`. `KeyP` fires for the same key with or without Shift. To bind a modifier itself, choose a side, such as `ShiftLeft` or `ShiftRight`. A remapping control can capture the pressed key’s `event.code` directly.
+
+| Keyboard action | When the command runs                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------- |
+| `down`          | On the initial press. Automatic key repeats are ignored.                                    |
+| `up`            | On release.                                                                                 |
+| `hold`          | Each update while the key is held. Releasing the key or losing focus clears the held state. |
+
+Mouse bindings take a command and omit `keyAction`. To let a click reverse the dot as well, add this line before `run()`.
+
+```js
+engine.inputsHandler.bind({input: 'click', command: reverseOrbit});
+```
+
+Use `dblclick` for a double-click. Call `engine.inputsHandler.unbind(input)` to remove a binding.
 
 ## Engine state
 
@@ -53,23 +86,15 @@ Keep a reference to `engine.state` to read the current state throughout a run. I
 | `isFullscreen` | Whether a document element is currently fullscreen.                                                                                                                    |
 | `phase`        | `new` before initialization, `ready` after initialization, `running` throughout the run and export, or `destroyed` after teardown begins.                              |
 | `renderMethod` | The resolved `offline` or `realtime` mode.                                                                                                                             |
-| `seed`         | The seed resolved from the artwork, URL, or generated default.                                                                                                         |
+| `seed`         | The seed resolved from `init()`, the URL, or the generated default.                                                                                                    |
 | `resolution`   | A read-only snapshot with drawing-buffer width, height, aspect ratio, and device pixel ratio. Read `state.resolution` again after resizing to get the latest snapshot. |
 
-The last three properties are `undefined` until initialization succeeds. They retain their last values after teardown. Headless detection is available before `init()`, so artwork can use it to choose a quality preset. Use `engine.toggleFullscreen()` to change fullscreen state.
+The last three properties are `undefined` until initialization succeeds. They retain their last values after teardown. Headless detection is available before `init()`, so your application can use it to choose a quality preset. Use `engine.toggleFullscreen()` to change fullscreen state.
 
-## The frame loop
+Assign `engine.reporter = consoleReporter` to print FPS on the first completed frame and then on the first frame at least one second after the previous line, for example `Realtime | Frame 61 | 59.9 FPS`. A custom `onTickEnd` still receives every completed frame. For completion output and callback details, see [render reporting](static-rendering.md#render-reporting).
 
-Register entities after initialization. The engine calls `start()` once, then `resize(resolution)` before the first draw and on subsequent window resizes. `fill` follows the viewport, `aspect` fits a chosen ratio inside it, and `exact` uses configured dimensions. Use the drawing-buffer width and height from `resolution` for render targets. The engine appends the canvas to the document body and applies page-level styling.
+## Remove an entity or end the render
 
-Each frame processes inputs, then calls the active entities’ `update`, `lateUpdate`, `execute`, and `finish` hooks in order by phase. Within each phase, active entities run in registration order. `deltaTime` and `elapsedTime` are milliseconds. Entity hooks run synchronously. Put asynchronous output work in `engine.export`.
-
-In artwork and URL config, use boolean values (`true` or `false`) for `canToggleFullscreen` and `keepCanvasOnDestroy`. To delay resize handling, set `debounceResizeMs` to a finite, nonnegative number of milliseconds. The default is `0`.
-
-For per-frame FPS and total render duration, import `consoleReporter` from `@owmo/engine` and assign `engine.reporter = consoleReporter` before calling `run()`. See [render reporting](static-rendering.md#render-reporting) for custom callbacks.
-
-`engine.entityManager.queueDestroy(entity)` releases the registration and calls the entity’s `destroy()` hook. Before `run()` this happens immediately. During a run, the entity finishes its current tick and removal takes effect before resize or input on the next tick. If the run ends first, shutdown destroys it with the remaining entities, after any in-flight export settles.
-
-Keyboard bindings use the physical key’s `KeyboardEvent.code`. Use `KeyA` for the US A position, `Space` for the space bar, and `Semicolon` for the US semicolon position. Shift, Control, Alt, and Meta each require a side, such as `ShiftLeft` or `ShiftRight`. For a remapping control, capture `event.code` on keydown and pass it as `input`.
-
-For keyboard commands, `down` fires on the initial press, `up` fires on release, and `hold` runs on successive updates while the key is held. Use `inputsHandler.unbind(input)` to release a binding. Use `finishAndExport()` when an interaction should save the finished frame. See [export and teardown](static-rendering.md#export-and-teardown) for completion and cancellation behavior.
+- **Remove one entity.** Call `engine.entityManager.queueDestroy(dot)` to retire the dot while the rest of your application keeps running. Before `run()`, removal is immediate. During a run, Engine removes the entity and calls its optional `destroy()` hook at the start of the next tick. If the run ends first, teardown handles it.
+- **End the session.** The example binds Escape to `engine.shutdown()`, which cancels the loop and cleans up the entities. By default the canvas is removed. Set `keepCanvasOnDestroy: true` in `init()` to leave the last render on the page.
+- **Finish and export.** Assign an async function to `engine.export` before `run()`. Call `engine.finishAndExport()` when you want to save the render. A request made during a frame lets that frame finish. Engine awaits the export hook before teardown, and the promise from `run()` resolves after cleanup. See [export and teardown](static-rendering.md#export-and-teardown) for completion and error handling.
