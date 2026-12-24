@@ -1,9 +1,14 @@
 # Changelog
 
-## 1.1.0 (unreleased)
+## 1.1.0 (2026-12-23)
 
 - **Seeded output changes for all seed types.** `new Random({seed})` now uses xoshiro128\*\* with four MurmurHash3-derived state words. This fixes the identical even/odd streams and the early bias for nearby seeds ([#32](https://github.com/owmo-studio/engine/issues/32)). The public API stays the same. Non-finite numeric seeds now throw, matching Engine configuration.
 - **Existing artwork:** pin 1.0.0 or preserve its generator in the project before upgrading. This also applies to hash seeds. See [seeded randomness](docs/random.md).
+
+### Fixed simulation steps
+
+- Add an optional [`fixedUpdate` entity hook](docs/interactive-rendering.md#fixed-simulation-steps) before `update`. Set `fixedRate` to choose simulation steps per second (default 60) and `maxFixedSteps` to cap realtime catch-up per draw (default 5). Applications without the hook need no changes.
+- [Offline rendering](docs/static-rendering.md#replaying-a-simulation) replays the simulation from the initial state to the requested frame before the first sample. Extra samples do not advance it. An active simulation requires a nonnegative frame. Use `onReplayProgress` to report completed steps.
 
 ## 1.0.0 (2026-12-04)
 

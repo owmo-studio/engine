@@ -1,8 +1,8 @@
 # Engine release planning
 
-## 1.1.0 (unreleased)
+## 1.1.0 adoption checks
 
-- The Random change for [#32](https://github.com/owmo-studio/engine/issues/32) is part of this release, not the entire release. Build and pack the final release commit after the remaining feature lands. Do not use a development tarball for publication.
+- The release includes [seeded randomness](docs/random.md) and [fixed simulation steps](docs/interactive-rendering.md#fixed-simulation-steps). For offline simulation, check that additional samples do not advance the simulation beyond the selected frame.
 - For existing editions, verify the archived seed against the project's frozen generator, including any independent composition, style and jitter streams.
 - For projects adopting the new sequence, verify seeded parameters and refresh pixel references on the target renderer. After publication, replace local Engine links with the exact registry version, refresh lockfiles and verify clean builds.
 - Do not change the 1.0.0 artifacts. The [migration notes](docs/random.md) apply to string hashes as well as numbers.
