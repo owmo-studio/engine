@@ -9,7 +9,7 @@ A browser-based TypeScript engine for still rendering and real-time interactive 
 - **Node-based pipelines.** Connect passes into a graph that can branch and rejoin. Each node runs after its dependencies have finished and receives their outputs.
 - **Offline rendering.** Render a still at a chosen resolution and frame time, accumulate samples across ticks, and export when the render is ready.
 - **[Seeded randomness](docs/random.md).** Fork independent streams for layout and style, shape numeric distributions and select values with weights or exact counts. [Version 1.1.0 changes seeded output](docs/random.md#moving-from-100-to-110).
-- **Input bindings.** Bind commands to physical key presses, releases, and holds, or to mouse clicks and double-clicks.
+- **[Pointer input](docs/interactive-rendering.md#pointers).** Read mouse, touch and pen positions in canvas pixels, or bind commands to individual events. Keyboard and click bindings work alongside pointers.
 
 ## Install
 
@@ -29,6 +29,7 @@ npm install @owmo/engine
 - `npm run dev` — Rebuild the engine as you edit.
 - `npm test` — Run the unit tests.
 - `npm run build` — Run the tests and build the package.
+- `node examples/pointer-lab/serve.mjs` — After building, serve the [pointer lab](docs/interactive-rendering.md#testing-pointer-input) on port 4178 on the local network. Pass a different port as an argument.
 
 ## Releases and license
 

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <meta name="theme-color" content="#101316" />
+        <title>Pointer lab · OWMO Engine</title>
+        <link rel="icon" href="data:," />
+        <link rel="stylesheet" href="/lab.css" />
+    </head>
+    <body>
+        <main>
+            <header>
+                <div class="brand">
+                    <svg viewBox="0 0 30 30" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <circle cx="15" cy="15" r="12" />
+                        <circle cx="15" cy="15" r="7" />
+                        <path d="M15 0v8m0 14v8M0 15h8m14 0h8" />
+                    </svg>
+                    OWMO <span>ENGINE</span>
+                </div>
+                <button id="reset">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                        <path d="M2 2v5h5M2 7a6 6 0 1 1 1.5 5" /></svg
+                    >Reset
+                </button>
+            </header>
+            <div class="heading">
+                <h1>Pointer lab</h1>
+                <div id="status" role="status">Ready for input</div>
+            </div>
+            <div class="layout">
+                <section class="test">
+                    <div class="surface">
+                        <canvas id="surface" aria-label="Pointer test area. Drag or tap with one or more fingers."></canvas>
+                        <div class="overlay" aria-hidden="true">
+                            <div class="top"><span id="dimensions"></span><span id="count">0 down</span></div>
+                            <div id="hint">
+                                <svg viewBox="0 0 80 80" width="72" height="72" fill="none" stroke="currentColor" aria-hidden="true">
+                                    <circle cx="40" cy="40" r="32" opacity=".4" stroke-dasharray="3 4" />
+                                    <circle cx="40" cy="40" r="20" />
+                                    <circle cx="40" cy="40" r="6" fill="currentColor" />
+                                    <path d="M40 0v12m0 56v12M0 40h12m56 0h12" />
+                                </svg>
+                                <h2>Tap or drag here</h2>
+                                <p>Try two fingers, then lift just one.</p>
+                            </div>
+                            <div id="position">No primary pointer</div>
+                        </div>
+                    </div>
+                    <div class="controls">
+                        <label>Mode</label>
+                        <div id="modes" role="group" aria-label="Input mode">
+                            <button data-rate="live" aria-pressed="true">Live</button>
+                            <button data-rate="slow" aria-pressed="false">2 Hz</button>
+                            <button data-rate="block" aria-pressed="false">Block 500 ms</button>
+                            <button data-rate="manual" aria-pressed="false">Manual</button>
+                        </div>
+                        <button id="step" disabled>Step <span aria-hidden="true">→</span></button>
+                    </div>
+                    <p id="guide">Choose Manual to queue several taps, then press Step to deliver them in one tick.</p>
+                    <section id="comparison" hidden>
+                        <div class="row">
+                            <h2>Last drag per mode</h2>
+                            <span id="blockTime"></span>
+                        </div>
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Mode</th>
+                                    <th>Moves</th>
+                                    <th>Max gap</th>
+                                    <th>Grouped</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr id="slow">
+                                    <th>2 Hz</th>
+                                    <td>—</td>
+                                    <td>—</td>
+                                    <td>—</td>
+                                </tr>
+                                <tr id="block">
+                                    <th>Block 500 ms</th>
+                                    <td>—</td>
+                                    <td>—</td>
+                                    <td>—</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <p>
+                            White dots are delivered positions. Max gap is the longest time between events on one stroke.
+                            <span id="groupedNote">Amber dots are extra samples the browser grouped into moves. A dash means no sample data.</span>
+                        </p>
+                    </section>
+                </section>
+                <aside>
+                    <section class="panel">
+                        <h2>Event delivery</h2>
+                        <dl class="counters">
+                            <div>
+                                <dt>Browser</dt>
+                                <dd id="native">0</dd>
+                            </div>
+                            <div>
+                                <dt>Engine</dt>
+                                <dd id="delivered">0</dd>
+                            </div>
+                            <div>
+                                <dt>Pending</dt>
+                                <dd id="pending">0</dd>
+                            </div>
+                        </dl>
+                        <div class="summary">
+                            <span>Largest batch <b id="peak">0</b></span
+                            ><span>Errors <b id="errors">0</b></span>
+                        </div>
+                    </section>
+                    <section class="panel">
+                        <h2>Contacts</h2>
+                        <div id="contacts"><p>Waiting for a pointer.</p></div>
+                    </section>
+                    <section class="panel history">
+                        <div class="row">
+                            <h2>Recent events</h2>
+                            <label><input id="moves" type="checkbox" /> Show moves</label>
+                        </div>
+                        <ol id="log"></ol>
+                    </section>
+                </aside>
+            </div>
+            <footer>
+                Each tick compares the order, ID and position of canvas events with Engine commands. Moves count even when hidden. Coordinates are in
+                drawing-buffer pixels.
+            </footer>
+        </main>
+        <script type="module" src="/lab.js"></script>
+    </body>
+</html>

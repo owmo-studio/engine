@@ -14,38 +14,7 @@ export const unsidedModifierCodes = new Set<string>([MODIFIER_CODE_ALT, MODIFIER
 
 export const MOUSE_EVENT_CLICK = 'click';
 export const MOUSE_EVENT_DOUBLE_CLICK = 'dblclick';
-export const MOUSE_EVENT_DOWN = 'mousedown';
-export const MOUSE_EVENT_UP = 'mouseup';
-export const MOUSE_EVENT_MOVE = 'mousemove';
-export const MOUSE_EVENT_ENTER = 'mouseenter';
-export const MOUSE_EVENT_LEAVE = 'mouseleave';
-export const MOUSE_EVENT_OVER = 'mouseover';
-export const MOUSE_EVENT_OUT = 'mouseout';
-export const MOUSE_EVENT_CONTEXT_MENU = 'contextmenu';
 
-export const validMouseEvents = new Set<string>([
-    MOUSE_EVENT_CLICK,
-    MOUSE_EVENT_DOUBLE_CLICK,
-    // Not implemented:
-    // MOUSE_EVENT_DOWN,
-    // MOUSE_EVENT_UP,
-    // MOUSE_EVENT_MOVE,
-    // MOUSE_EVENT_ENTER,
-    // MOUSE_EVENT_LEAVE,
-    // MOUSE_EVENT_OVER,
-    // MOUSE_EVENT_OUT,
-    // MOUSE_EVENT_CONTEXT_MENU,
-]);
+export const validMouseEvents = new Set<string>([MOUSE_EVENT_CLICK, MOUSE_EVENT_DOUBLE_CLICK]);
 
-export const TOUCH_EVENT_START = 'touchstart';
-export const TOUCH_EVENT_END = 'touchend';
-export const TOUCH_EVENT_MOVE = 'touchmove';
-export const TOUCH_EVENT_CANCEL = 'touchcancel';
-
-export const validTouchEvents = new Set<string>([
-    // Not implemented:
-    // TOUCH_EVENT_START,
-    // TOUCH_EVENT_END,
-    // TOUCH_EVENT_MOVE,
-    // TOUCH_EVENT_CANCEL,
-]);
+export const pointerInputs = ['pointerdown', 'pointerup', 'pointermove', 'pointerenter', 'pointerleave', 'pointercancel'] as const;
