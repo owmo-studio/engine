@@ -86,7 +86,9 @@ engine.entityManager.register({
 await engine.run();
 ```
 
-A new pipeline is ready for its first execution. After that, calling `execute()` again leaves the previous results in place. You can read them by node label, for example `pipeline.outputs.layout.bounds`. Call `reset()` when you want a fresh result. It clears the outputs and marks every node ready to run again. The example resets at the start of the draw hook so the same pattern works for each realtime frame or offline sample.
+A new pipeline is ready for its first execution. After a successful run, calling `execute()` again leaves the previous results in place. You can read them by node label, for example `pipeline.outputs.layout.bounds`. Call `reset()` when you want a fresh result. It clears the outputs and marks every node ready to run again. The example resets at the start of the draw hook so the same pattern works for each realtime frame or offline sample.
+
+If a callback throws, `execute()` passes the error to the caller, `pipeline.hasExecuted` stays false and `pipeline.outputs` stays empty. Call `reset()` before retrying. Otherwise `execute()` throws without running any callbacks. Resetting reruns the whole graph on the next execution; it does not undo any drawing or other side effects from the failed attempt.
 
 ## What is fixed after construction?
 

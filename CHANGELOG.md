@@ -4,6 +4,9 @@
 
 - **[Automatic pointer tracking](docs/interactive-rendering.md#pointers) ([#8](https://github.com/owmo-studio/engine/issues/8)).** Realtime artworks can read `engine.inputsHandler.pointer` or `.pointers` for mouse, touch and pen input. Bind pointer commands to receive individual event positions even for contacts that begin and end between ticks. Offline renders skip tracking.
 - **Repeated clicks.** Multiple `click` or `dblclick` events between ticks now run their commands once per event, in arrival order with pointer commands.
+- **[Keyboard input](docs/interactive-rendering.md#input) ([#48](https://github.com/owmo-studio/engine/issues/48)).** Presses and releases run in arrival order with pointer and click events, including multiple taps between ticks. Held keys run afterward, once per tick. Unbinding cancels pending commands.
+- **Read-only frame data ([#49](https://github.com/owmo-studio/engine/issues/49)).** Frame hooks share a frozen snapshot per draw. Move any artwork state previously written to `FrameData` onto your own objects.
+- **[Pipeline execution](docs/pipelines.md#execute-and-reset) ([#50](https://github.com/owmo-studio/engine/issues/50), [#51](https://github.com/owmo-studio/engine/issues/51)).** Call `reset()` before retrying a failed pipeline. Nodes with multiple parents now wait until all parents have finished before reading their outputs.
 
 ## 1.2.0 (2026-12-24)
 

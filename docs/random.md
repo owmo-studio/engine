@@ -48,6 +48,8 @@ By default, `uniform` excludes the upper endpoint. Use `uniform({inclusive: true
 
 Each call consumes one generator word, even for `chance(0)`, `chance(1)` or a single available choice. `random.distribution.uniform` and `random.selection.pick` are the same operations as the top-level methods. The categories use the parent stream; only `fork()` creates another stream.
 
+`integer(min, max)` and the older `int(min, max)` use one 32-bit draw. If the range contains more than 2³² integers, some values are unreachable even when both bounds are safe integers. For example, `random.integer(0, 2 ** 33 - 1)` always returns an even number. This limits the range of outcomes, not their repeatability.
+
 ## Distributions
 
 | Call                                                  | Use it for                                                                                                  | Words per call |

@@ -119,12 +119,11 @@ export class Node {
     }
 
     execute(globals: object): void {
-        if (this.hasExecuted) return;
+        if (this.hasExecuted || this.#parents.some(parent => !parent.hasExecuted)) return;
 
-        let inputs: object = {};
+        const inputs = Object.create(null);
         for (const parent of this.#parents) {
-            if (!parent.hasExecuted) return;
-            inputs = {...inputs, ...parent.output};
+            Object.assign(inputs, parent.output);
         }
 
         this.#output = this.callback({...globals, ...inputs}) ?? {};

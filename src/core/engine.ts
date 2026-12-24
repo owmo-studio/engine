@@ -50,14 +50,7 @@ class Engine {
     private fixedClock!: FixedClock;
     private fastForwardTarget = 0;
     private runStartedAt = 0;
-    private frameData: FrameData = {
-        deltaTime: 0,
-        elapsedTime: 0,
-        resolution: this.#resolution,
-        sample: 0,
-        frame: 0,
-        fps: 0,
-    };
+    private drawCount = 0;
 
     private phase: EnginePhase = 'new';
     private requestedOutcome?: 'done' | 'cancelled';
@@ -183,10 +176,9 @@ class Engine {
         }
     };
 
-    private reportTickEnd() {
+    private reportTickEnd({frame, fps, sample}: FrameData) {
         if (!this.reporter?.onTickEnd) return;
 
-        const {frame, fps, sample} = this.frameData;
         const {renderMethod, samples} = this.#config;
         const durationMs = Clock.now() - this.runStartedAt;
         if (renderMethod === 'realtime') {
@@ -243,37 +235,27 @@ class Engine {
     }
 
     private drawFrame() {
-        this.update();
-        if (this.canProcess()) this.lateUpdate();
-        if (this.canProcess()) this.entityManager.execute(this.frameData);
-        if (this.canProcess()) this.entityManager.finish();
-        this.hasCompletedFrame = this.canProcess();
-        if (this.hasCompletedFrame) this.reportTickEnd();
-    }
-
-    private update() {
-        this.frameData = {
-            ...this.frameData,
+        const offline = this.#config.renderMethod === 'offline';
+        this.drawCount++;
+        const frameData: FrameData = Object.freeze({
             deltaTime: this.clock.delta,
             elapsedTime: this.clock.elapsed,
             resolution: this.#resolution,
-        };
+            sample: offline ? this.drawCount : 0,
+            frame: offline ? this.#config.frame : this.drawCount,
+            fps: offline ? 0 : this.calculateFPS(this.clock.delta),
+        });
 
-        if (this.#config.renderMethod === 'realtime') {
-            this.frameData.frame++;
-            this.frameData.fps = this.calculateFPS(this.frameData.deltaTime);
+        if (offline && this.drawCount >= this.#config.samples) this.finishAndExport();
+        this.entityManager.update(frameData);
+        if (this.canProcess()) {
+            this.inputsHandler.lateUpdate();
+            this.entityManager.lateUpdate(frameData);
         }
-
-        if (this.#config.renderMethod === 'offline') {
-            this.frameData.sample++;
-            this.frameData.frame = this.#config.frame;
-
-            if (this.frameData.sample >= this.#config.samples) {
-                this.finishAndExport();
-            }
-        }
-
-        this.entityManager.update(this.frameData);
+        if (this.canProcess()) this.entityManager.execute(frameData);
+        if (this.canProcess()) this.entityManager.finish();
+        this.hasCompletedFrame = this.canProcess();
+        if (this.hasCompletedFrame) this.reportTickEnd(frameData);
     }
 
     private fixedUpdate() {
@@ -297,11 +279,6 @@ class Engine {
         const step = this.fixedClock.completedSteps;
         this.reporter?.onFastForwardProgress?.({state: this.state, frame: this.#config.frame, step, steps, durationMs: Clock.now() - this.runStartedAt});
         if (step === steps) this.fastForwardTarget = 0;
-    }
-
-    private lateUpdate() {
-        this.inputsHandler.lateUpdate();
-        this.entityManager.lateUpdate(this.frameData);
     }
 
     private finalize(outcome: EngineOutcome, errors: unknown[] = []) {

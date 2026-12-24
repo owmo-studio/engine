@@ -40,6 +40,7 @@ describe('Fixed updates', () => {
         const events: string[] = [];
         const steps: FixedStep[] = [];
         engine.inputsHandler.bind({input: 'Space', keyAction: 'down', command: {execute: () => events.push('input')}});
+        engine.inputsHandler.bind({input: 'KeyA', keyAction: 'hold', command: {execute: () => events.push('hold')}});
         engine.entityManager.register({
             resize: () => events.push('resize'),
             fixedUpdate(data) {
@@ -60,11 +61,12 @@ describe('Fixed updates', () => {
         });
         engine.reporter = {onTickEnd: () => events.push('report')};
         const run = engine.run();
+        window.dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyA'}));
         window.dispatchEvent(new KeyboardEvent('keydown', {code: 'Space'}));
         tick(35);
         engine.shutdown();
         await run;
-        expect(events).toEqual(['resize', 'input', 'A1', 'B1', 'A2', 'B2', 'update 1 35 35', 'late', 'draw', 'finish', 'report']);
+        expect(events).toEqual(['resize', 'input', 'hold', 'A1', 'B1', 'A2', 'B2', 'update 1 35 35', 'late', 'draw', 'finish', 'report']);
         expect(steps).toEqual([1, 2].map(step => ({step, deltaTime: 1000 / 60, elapsedTime: (step * 1000) / 60, resolution: engine.state.resolution})));
         expect(steps.every(Object.isFrozen)).toBe(true);
     });

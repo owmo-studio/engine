@@ -16,9 +16,9 @@ export class Pipeline {
         return this.#nodes;
     }
 
-    #hasExecuted: boolean = false;
+    #status: 'ready' | 'running' | 'completed' | 'failed' = 'ready';
     get hasExecuted() {
-        return this.#hasExecuted;
+        return this.#status === 'completed';
     }
 
     #outputs: {[key: string]: object} = {};
@@ -92,26 +92,37 @@ export class Pipeline {
 
     reset() {
         if (this.#nodes.length === 0) return;
+        if (this.#status === 'running') throw Error('Cannot reset a running pipeline');
 
         for (const node of this.#nodes) {
             node.reset();
         }
-        this.#hasExecuted = false;
+        this.#status = 'ready';
         this.#outputs = {};
     }
 
     execute(frameData?: FrameData) {
-        if (this.#hasExecuted) return;
+        if (this.#nodes.length === 0 || this.hasExecuted) return;
+        if (this.#status === 'failed') throw Error('Call reset() before retrying a failed pipeline');
+        if (this.#status === 'running') throw Error('Pipeline is already running');
 
-        for (const node of this.rootNodes) {
-            node.execute({...this.#globals, ...frameData});
+        this.#status = 'running';
+        try {
+            for (const node of this.rootNodes) {
+                node.execute({...this.#globals, ...frameData});
+            }
+            if (this.#nodes.length === 0) return;
+            const missing = this.#nodes.find(node => !node.hasExecuted);
+            if (missing) throw Error(`Pipeline did not execute node ${missing.label}`);
+            for (const node of this.#nodes) {
+                this.#outputs[node.label] = node.output;
+            }
+            this.#status = 'completed';
+        } catch (error) {
+            this.#status = 'failed';
+            this.#outputs = {};
+            throw error;
         }
-
-        for (const node of this.#nodes) {
-            this.#outputs[node.label] = node.output;
-        }
-
-        this.#hasExecuted = this.#nodes.length > 0;
     }
 
     destroy() {
@@ -124,6 +135,6 @@ export class Pipeline {
         }
         this.#nodes = Object.freeze([]);
         this.rootNodes.length = 0;
-        this.#hasExecuted = false;
+        this.#status = 'ready';
     }
 }

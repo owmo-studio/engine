@@ -159,6 +159,122 @@ describe('keyboard bindings', () => {
         expect(execute).toHaveBeenCalledTimes(2);
     });
 
+    test.each(['down', 'up'] as const)('queues every %s across complete taps between ticks', keyAction => {
+        const execute = jest.fn();
+        const space: Bind = {input: 'Space', keyAction, command: {execute}};
+        handler.bind(space);
+        for (let i = 0; i < 3; i++) {
+            key('keydown', 'Space');
+            key('keydown', 'Space', {repeat: true});
+            key('keyup', 'Space');
+        }
+        expect(space.state).toBe(true);
+        expect(execute).not.toHaveBeenCalled();
+        tick();
+        expect(space.state).toBeNull();
+        expect(execute).toHaveBeenCalledTimes(3);
+        tick();
+        expect(execute).toHaveBeenCalledTimes(3);
+    });
+
+    test('orders presses and releases by arrival, then runs each held key once in binding order', () => {
+        const calls: string[] = [];
+        const log = (name: string) => ({execute: () => calls.push(name)});
+        handler.bind({input: 'KeyA', keyAction: 'down', command: log('A')});
+        handler.bind({input: 'KeyB', keyAction: 'down', command: log('B')});
+        handler.bind({input: 'KeyC', keyAction: 'up', command: log('C')});
+        handler.bind({input: 'ShiftLeft', keyAction: 'hold', command: log('shift')});
+        handler.bind({input: 'Space', keyAction: 'hold', command: log('space')});
+        key('keydown', 'Space');
+        key('keydown', 'ShiftLeft');
+        key('keydown', 'KeyA');
+        key('keyup', 'KeyC');
+        key('keydown', 'KeyB');
+        key('keyup', 'KeyA');
+        key('keydown', 'KeyA');
+        tick();
+        expect(calls).toEqual(['A', 'C', 'B', 'A', 'shift', 'space']);
+        calls.length = 0;
+        tick();
+        expect(calls).toEqual(['shift', 'space']);
+    });
+
+    test.each(['down', 'up', 'hold'] as const)('unbinding and reusing a %s binding invalidates pending work even during dispatch', keyAction => {
+        const execute = jest.fn();
+        const space: Bind = {input: 'Space', keyAction, command: {execute}};
+        const press = () => key(keyAction === 'up' ? 'keyup' : 'keydown', 'Space');
+        const rebind = () => {
+            handler.unbind('Space');
+            handler.bind(space);
+        };
+        handler.bind(space);
+        handler.bind({input: 'KeyB', keyAction: 'down', command: {execute: rebind}});
+        press();
+        rebind();
+        tick();
+        expect(execute).not.toHaveBeenCalled();
+        key('keydown', 'KeyB');
+        press();
+        tick();
+        tick();
+        expect(execute).not.toHaveBeenCalled();
+        press();
+        tick();
+        expect(execute).toHaveBeenCalledTimes(1);
+    });
+
+    test('input sent from a command waits for the next tick, including nested updates', () => {
+        const calls: string[] = [];
+        handler.bind({input: 'KeyA', keyAction: 'down', command: {execute: () => calls.push('A')}});
+        handler.bind({input: 'KeyB', keyAction: 'hold', command: {execute: () => calls.push('B')}});
+        handler.bind({
+            input: 'Space',
+            keyAction: 'down',
+            command: {
+                execute() {
+                    key('keydown', 'KeyB');
+                    key('keydown', 'KeyA');
+                    key('keyup', 'KeyA');
+                    key('keydown', 'KeyA');
+                    handler.update();
+                },
+            },
+        });
+        key('keydown', 'Space');
+        tick();
+        expect(calls).toEqual([]);
+        tick();
+        expect(calls).toEqual(['A', 'A', 'B']);
+        tick();
+        expect(calls).toEqual(['A', 'A', 'B', 'B']);
+    });
+
+    test('repeat events cannot restart a hold after focus loss', () => {
+        const execute = jest.fn();
+        handler.bind({input: 'Space', keyAction: 'hold', command: {execute}});
+        key('keydown', 'Space');
+        key('keydown', 'Space', {repeat: true});
+        tick();
+        window.dispatchEvent(new Event('blur'));
+        key('keydown', 'Space', {repeat: true});
+        tick();
+        expect(execute).toHaveBeenCalledTimes(1);
+    });
+
+    test('standalone updates apply a hold triggered by a command on the next tick', () => {
+        const execute = jest.fn();
+        handler.bind({input: 'Space', keyAction: 'hold', command: {execute}});
+        handler.bind({input: 'KeyA', keyAction: 'down', command: {execute: () => key('keydown', 'Space')}});
+        key('keydown', 'KeyA');
+        handler.update();
+        expect(execute).not.toHaveBeenCalled();
+        handler.update();
+        expect(execute).toHaveBeenCalledTimes(1);
+        key('keyup', 'Space');
+        handler.update();
+        expect(execute).toHaveBeenCalledTimes(1);
+    });
+
     test('a key press after a command throws is ready for the next update', () => {
         const failure = new Error('command failed');
         const execute = jest.fn().mockImplementationOnce(() => {
