@@ -28,8 +28,8 @@ function murmur32(text: string, hash: number): number {
 export class Xoshiro128StarStar {
     private readonly state = new Uint32Array(4);
 
-    constructor(seed: Seed) {
-        const text = typeof seed === 'number' ? `n:${seed}` : `s:${seed}`;
+    constructor(seed: Seed, path: readonly string[] = []) {
+        const text = path.length ? 'f1:' + JSON.stringify([seed, ...path]) : typeof seed === 'number' ? `n:${seed}` : `s:${seed}`;
         // For fixed text each hash step is invertible, so the four distinct inputs cannot all map to zero.
         for (let i = 0; i < this.state.length; i++) this.state[i] = murmur32(text, i);
     }

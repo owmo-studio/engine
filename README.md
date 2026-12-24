@@ -8,7 +8,7 @@ A browser-based TypeScript engine for still rendering and real-time interactive 
 - **[Fixed simulation steps](docs/interactive-rendering.md#fixed-simulation-steps).** Run a simulation independently of the display refresh rate and fast-forward it before sampling an offline frame.
 - **Node-based pipelines.** Connect passes into a graph that can branch and rejoin. Each node runs after its dependencies have finished and receives their outputs.
 - **Offline rendering.** Render a still at a chosen resolution and frame time, accumulate samples across ticks, and export when the render is ready.
-- **Seeded randomness.** Give a `Random` instance a seed to replay the same sequence across runs. [Version 1.1.0 changes seeded output](docs/random.md).
+- **[Seeded randomness](docs/random.md).** Fork independent streams for layout and style, shape numeric distributions and select values with weights or exact counts. [Version 1.1.0 changes seeded output](docs/random.md#moving-from-100-to-110).
 - **Input bindings.** Bind commands to physical key presses, releases, and holds, or to mouse clicks and double-clicks.
 
 ## Install
