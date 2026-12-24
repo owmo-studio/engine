@@ -25,6 +25,8 @@ export class ConfigManager implements Configuration {
     frame: number;
     samples: number;
     framerate: number;
+    fixedRate: number;
+    maxFixedSteps: number;
 
     constructor(params: Configuration) {
         validateConfig(params, 'artwork');
@@ -61,5 +63,7 @@ export class ConfigManager implements Configuration {
         this.frame = params.frame ?? 0;
         this.samples = params.samples ?? 1;
         this.framerate = params.framerate ?? 30;
+        this.fixedRate = params.fixedRate ?? 60;
+        this.maxFixedSteps = params.maxFixedSteps ?? 5;
     }
 }

@@ -1,4 +1,4 @@
-import {Entity, FrameData, Resolution} from '../core/engine.interface';
+import type {Entity, FixedStep, FrameData, Resolution} from '../core/engine.interface';
 
 export class EntityManager {
     constructor(private readonly canProcess: () => boolean = () => true) {}
@@ -56,6 +56,19 @@ export class EntityManager {
     resize(resolution: Resolution) {
         for (const entity of this.activeEntities()) {
             entity.resize?.(resolution);
+        }
+    }
+
+    hasFixedUpdate() {
+        for (const entity of this.activeEntities()) {
+            if (entity.fixedUpdate) return true;
+        }
+        return false;
+    }
+
+    fixedUpdate(step: FixedStep) {
+        for (const entity of this.activeEntities()) {
+            entity.fixedUpdate?.(step);
         }
     }
 

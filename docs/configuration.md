@@ -26,6 +26,17 @@ Your application can read `imageKey` with `new URLSearchParams(location.search).
 | `framerate`    | `30`                                     | A finite positive number in frames per second, including fractional rates. For a nonzero offline frame, elapsed time in milliseconds is `(1000 / framerate) * frame`. Initialization rejects a non-finite result.                                                                                     |
 | `samples`      | `1`                                      | A positive safe integer giving the number of ticks for one offline frame. Pass `Infinity` in `init()` if your application calls `finishAndExport()` to complete the render. Omit the URL override to preserve that setting. `JSON.stringify` serializes `Infinity` as `null`, which fails validation. |
 
+### Fixed simulation settings
+
+These settings apply to entities with a [`fixedUpdate` hook](interactive-rendering.md#fixed-simulation-steps). They do not change the display refresh rate or the offline frame rate.
+
+| Option          | Default | Accepted values and behavior                                                                                            |
+| --------------- | ------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `fixedRate`     | `60`    | Finite positive steps per second, including fractional rates. The step duration `1000 / fixedRate` must be finite.      |
+| `maxFixedSteps` | `5`     | Positive safe integer. Realtime only: maximum steps per draw. Excess whole steps are dropped; partial steps carry over. |
+
+An [offline replay](static-rendering.md#replaying-a-simulation) requires a nonnegative frame and a safe integer step count. Engine checks these at run time, when it knows whether there is an active hook. Without one, negative frame indices remain valid.
+
 ## Canvas and sizing
 
 | Option             | Default                                                     | Accepted values and behavior                                                                                                                                                                                                                  |

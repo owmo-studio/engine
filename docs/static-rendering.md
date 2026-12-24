@@ -53,9 +53,17 @@ For an exact output size, use `fitMode: 'exact'` and `devicePixelRatio: 1`. The 
 
 Initialize `Random` with `engine.state.seed` after initialization so it uses the resolved seed, including a URL override. Keep the seed, render settings, project source, and engine version together to reproduce the render. See the [configuration reference](configuration.md) for defaults and URL parameters.
 
-Each offline tick draws one sample of the same frame. In the example, samples 1 through 64 each add one mark to the canvas. All receive the same `elapsedTime`. To render a sequence of stills, initialize a fresh engine for each frame with the same seed and framerate and a new frame index.
+Each offline draw adds one sample of the same frame. In the example, samples 1 through 64 each add one mark to the canvas. All receive the same `elapsedTime`. To render a sequence of stills, initialize a fresh engine for each frame with the same seed and framerate and a new frame index.
 
 If your application decides when the render is complete, set `samples: Infinity` in `init()`. Call `finishAndExport()` when the result is ready or `shutdown()` to cancel.
+
+## Replaying a simulation
+
+If an active entity defines [`fixedUpdate`](interactive-rendering.md#fixed-simulation-steps) before the first sample, Engine runs `floor(frame * fixedRate / framerate)` steps from the initial state. At 60 steps per second, frame 30 at 30 fps runs 60 steps total, whether you request 1 sample, 64 or `Infinity`. Frame 0 draws the initial state. If the frame falls between steps, Engine uses the last completed step and preserves the exact artwork timestamp in `FrameData`.
+
+Engine yields to the browser between batches of roughly 4 ms, checking the time after each full step. It never drops offline steps. Batches do not repeat input, apply queued removals, consume samples or call the regular update and draw hooks. Call `shutdown()` directly to cancel between batches, or `finishAndExport()` to finish replay and export after one complete draw. A negative frame or an unsafe step count rejects `run()` only when replay is needed.
+
+Each offline frame starts fresh. For repeatable results, keep simulation randomness separate from drawing and avoid wall-clock or live input dependencies. A 10-second sequence at 30 fps (frames 0–299) replays 89,700 steps at 60 Hz, compared with 598 in a continuous run. For expensive simulations, save the state along the way instead. If the artwork manages its own GPU batches, register the hook only for `engine.state.renderMethod === 'realtime'` and drive offline work from `update` or `execute` with `samples: Infinity`.
 
 ## Rendering in buckets
 
@@ -77,19 +85,21 @@ Offline, the preset prints the configured frame index and elapsed time for every
 
 | Run                                      | Example console line                                 |
 | ---------------------------------------- | ---------------------------------------------------- |
+| Offline replay                           | `Offline \| Frame 7 \| Step 8/14 \| 00:00:01`        |
 | Finite offline                           | `Offline \| Frame 7 \| Sample 2/3 (66%) \| 00:16:31` |
 | Unbounded offline                        | `Offline \| Frame 7 \| Sample 2 \| 00:16:31`         |
 | Finished with the default export hook    | `Completed \| Total time: 00:25:03`                  |
 | Finished with an application export hook | `Exported \| Total time: 02:17:43`                   |
 
-A custom reporter can supply either synchronous callback or both.
+A custom reporter can supply any of these synchronous callbacks.
 
+- `onReplayProgress({state, frame, step, steps, durationMs})` reports completed steps and the target after each nonempty offline batch, including the last. Replay does not trigger `onTickEnd`.
 - `onTickEnd(info)` runs after every successful tick, including the last one before export. It receives the live `engine.state` reference as `state`, plus `renderMethod`, `frame`, and `durationMs`. Realtime ticks include `fps`. Offline ticks include `sample` and `samples`.
 - `onExportComplete({durationMs, exported})` runs once after the export hook resolves and before teardown. `exported` is true when your application's hook resolved and false when Engine used its default empty hook. Your hook determines what gets saved. Cancellation before export and a rejected export both skip this callback.
 
-Both durations count milliseconds since `run()` began. The final duration includes the time spent in the export hook. The preset displays elapsed time in whole hours, minutes, and seconds.
+All durations count milliseconds since `run()` began. The final duration includes the time spent in the export hook. The preset displays elapsed time in whole hours, minutes, and seconds.
 
-If your application reports its own tile progress, select just the export callback. A custom reporter can also call either preset function directly.
+If your application reports its own tile progress, select just the export callback. A custom reporter can also call any preset function directly.
 
 ```js
 import {Engine, consoleReporter} from '@owmo/engine';

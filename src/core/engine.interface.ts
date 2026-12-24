@@ -15,7 +15,16 @@ export type TickInfo = {state: EngineState; frame: number; durationMs: number} &
     | {renderMethod: 'offline'; sample: number; samples: number}
 );
 
+export interface ReplayProgress {
+    state: EngineState;
+    frame: number;
+    step: number;
+    steps: number;
+    durationMs: number;
+}
+
 export interface Reporter {
+    onReplayProgress?: (info: ReplayProgress) => void;
     onTickEnd?: (info: TickInfo) => void;
     onExportComplete?: (info: ExportInfo) => void;
 }
@@ -51,6 +60,8 @@ export interface Configuration {
     frame?: number;
     samples?: number;
     framerate?: number;
+    fixedRate?: number;
+    maxFixedSteps?: number;
 }
 
 export interface Resolution {
@@ -69,10 +80,18 @@ export interface FrameData {
     fps: number;
 }
 
+export interface FixedStep {
+    readonly step: number;
+    readonly deltaTime: number;
+    readonly elapsedTime: number;
+    readonly resolution: Resolution;
+}
+
 export interface Entity {
     isActive?: boolean;
     start?: () => void;
     resize?: (resolution: Resolution) => void;
+    fixedUpdate?: (step: FixedStep) => void;
     update?: (frameData: FrameData) => void;
     lateUpdate?: (frameData: FrameData) => void;
     execute?: (frameData: FrameData) => void;
