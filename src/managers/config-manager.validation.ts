@@ -18,6 +18,8 @@ const configOptions = new Set<PropertyKey>([
     'frame',
     'samples',
     'framerate',
+    'fixedRate',
+    'maxFixedSteps',
 ] satisfies (keyof Configuration)[]);
 
 export function validateConfig(config: Configuration, source: 'artwork' | 'URL') {
@@ -34,7 +36,7 @@ export function validateConfig(config: Configuration, source: 'artwork' | 'URL')
         throw new Error(`Invalid ${option} ${received} in ${source} config. Expected ${expected}.`);
     }
 
-    const {seed, css, canvas, renderMethod, fitMode, frame, samples, canvasPadding, debounceResizeMs} = config;
+    const {seed, css, canvas, renderMethod, fitMode, frame, samples, fixedRate, maxFixedSteps, canvasPadding, debounceResizeMs} = config;
     if (seed !== undefined && typeof seed !== 'string' && !Number.isFinite(seed)) invalid('seed', 'a string or a finite number');
     if (css !== undefined && typeof css !== 'string') invalid('css', 'a string');
     if (canvas !== undefined) {
@@ -50,6 +52,12 @@ export function validateConfig(config: Configuration, source: 'artwork' | 'URL')
     if (frame !== undefined && !Number.isSafeInteger(frame)) invalid('frame', 'a safe integer');
     if (samples !== undefined && samples !== Infinity && (!Number.isSafeInteger(samples) || samples <= 0)) {
         invalid('samples', 'a positive safe integer or Infinity');
+    }
+    if (fixedRate !== undefined && (!Number.isFinite(fixedRate) || fixedRate <= 0 || !Number.isFinite(1000 / fixedRate))) {
+        invalid('fixedRate', 'a finite positive rate with a finite step duration');
+    }
+    if (maxFixedSteps !== undefined && (!Number.isSafeInteger(maxFixedSteps) || maxFixedSteps <= 0)) {
+        invalid('maxFixedSteps', 'a positive safe integer');
     }
     for (const option of ['width', 'height', 'aspectRatio', 'devicePixelRatio', 'framerate'] as const) {
         const value = config[option];

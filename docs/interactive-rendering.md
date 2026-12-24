@@ -54,9 +54,43 @@ Press **P** while the dot is moving clockwise. On the next tick, the reversal ta
 
 Register entities after `init()`. When `run()` starts, Engine calls `start()` once on each active entity. Each tick then follows this order.
 
-`queued destruction` → `resize` (first tick or pending resize) → `input` → `update` → `lateUpdate` → `execute` → `finish`
+`queued destruction` → `resize` (first tick or pending resize) → `input` → `fixedUpdate` (zero or more steps) → `update` → `lateUpdate` → `execute` → `finish`
 
 Engine completes each phase for all active entities in registration order before starting the next. For example, a camera in `lateUpdate()` can read a position that another entity set in `update()` that frame. Hooks run synchronously. The [configuration reference](configuration.md) covers canvas sizing and resize timing.
+
+## Fixed simulation steps
+
+Use `fixedUpdate` when each step depends on the previous one, for example when integrating velocity. Keep the drawing in `execute`. For a shader that can calculate a position directly from the artwork time, ordinary `update` is enough.
+
+```js
+import {Engine} from '@owmo/engine';
+
+const engine = new Engine();
+await engine.init({fixedRate: 120, maxFixedSteps: 4});
+const ctx = engine.canvas.getContext('2d');
+let x = 0;
+let velocity = 0;
+
+engine.entityManager.register({
+    fixedUpdate({deltaTime}) {
+        const seconds = deltaTime / 1000;
+        velocity += (1 - x) * seconds;
+        x += velocity * seconds;
+    },
+    execute({resolution: {width, height}}) {
+        ctx.clearRect(0, 0, width, height);
+        ctx.fillStyle = '#e6a55a';
+        ctx.fillRect((x * (width - 8)) / 2, height / 2, 8, 8);
+    },
+});
+await engine.run();
+```
+
+Each pass visits active entities in registration order. For two steps that means A₁, B₁, A₂, B₂. Each receives the same read-only `FixedStep` for that pass: `step` starts at 1, `deltaTime` is `1000 / fixedRate` milliseconds, `elapsedTime` is `step * 1000 / fixedRate` milliseconds, and `resolution` is the current drawing-buffer size.
+
+At the default 60 steps per second, a 30 Hz display normally runs two steps per draw. A 120 Hz display normally alternates between zero and one. Input and the regular frame hooks still run once per draw. The simulation ignores time spent hidden. After a stall, Engine runs at most `maxFixedSteps` steps (default 5), drops any remaining whole steps and keeps the fraction for the next draw. Simulation time can therefore fall behind the frame clock. At 240 steps per second and 30 draws per second, keeping pace requires a cap of at least 8.
+
+The cap limits simulation steps, not GPU work. The hook is synchronous. If the same artwork runs offline, Engine [replays the simulation before drawing](static-rendering.md#replaying-a-simulation) instead of following the browser clock.
 
 ## Input
 

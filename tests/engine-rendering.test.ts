@@ -256,6 +256,11 @@ describe('Engine rendering', () => {
             ['frame', Number.MAX_SAFE_INTEGER + 1, 0],
             ['samples', 0, 1],
             ['framerate', '30', 30],
+            ['fixedRate', 0, 60],
+            ['fixedRate', Infinity, 60],
+            ['fixedRate', Number.MIN_VALUE, 60],
+            ['maxFixedSteps', 1.5, 5],
+            ['maxFixedSteps', Number.MAX_SAFE_INTEGER + 1, 5],
         ] as const)('a valid URL override cannot mask invalid artwork %s in realtime mode', async (option, invalid, valid) => {
             setUrlConfig({[option]: valid});
             await expect(engine.init({renderMethod: 'realtime', [option]: invalid})).rejects.toThrow(new RegExp(`Invalid ${option} .* in artwork config`));
@@ -276,9 +281,25 @@ describe('Engine rendering', () => {
             ['frame', 1.5],
             ['samples', '2'],
             ['framerate', -1],
+            ['fixedRate', -1],
+            ['fixedRate', '60'],
+            ['maxFixedSteps', 0],
+            ['maxFixedSteps', -1],
         ] as const)('rejects invalid URL %s in realtime mode', async (option, invalid) => {
             setUrlConfig({[option]: invalid});
             await expect(engine.init({renderMethod: 'realtime'})).rejects.toThrow(new RegExp(`Invalid ${option} .* in URL config`));
+        });
+
+        test('URL switches a realtime artwork to offline replay and overrides the fixed settings', async () => {
+            setUrlConfig({renderMethod: 'offline', frame: 1, framerate: 30, fixedRate: 120, maxFixedSteps: 1});
+            await engine.init({renderMethod: 'realtime', fixedRate: 60, maxFixedSteps: 3});
+            expect(engine.config).toMatchObject({fixedRate: 120, maxFixedSteps: 1});
+            const fixedUpdate = jest.fn();
+            engine.entityManager.register({fixedUpdate});
+            const run = engine.run();
+            jest.advanceTimersToNextTimer();
+            await run;
+            expect(fixedUpdate).toHaveBeenCalledTimes(4);
         });
 
         test.each([0, '', '001', -1.5, '0x00Ab', '00Ab'])('preserves the exact seed %p from artwork and URL config', async seed => {

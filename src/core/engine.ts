@@ -4,6 +4,7 @@ import {ConfigManager} from '../managers/config-manager';
 import {EntityManager} from '../managers/entity-manager';
 import {applyCanvasSize} from './canvas';
 import {Clock} from './clock';
+import {FixedClock} from './fixed-clock';
 import {releaseRenderStylesheet, retainRenderStylesheet, toggleDocumentFullscreen} from './document';
 import {DEFAULT_PAGE_CSS} from '../constants';
 import {createEngineState} from './engine.state';
@@ -14,6 +15,7 @@ import type {EngineOutcome, EnginePhase} from './engine.types';
 import {createFPSCalculator} from '../helpers/fps';
 import * as ERR from './engine.errors';
 
+const REPLAY_BATCH_MS = 4;
 const defaultExport = async () => {};
 
 class Engine {
@@ -45,6 +47,8 @@ class Engine {
 
     private readonly calculateFPS = createFPSCalculator();
     private clock!: Clock;
+    private fixedClock!: FixedClock;
+    private replayTarget = 0;
     private runStartedAt = 0;
     private frameData: FrameData = {
         deltaTime: 0,
@@ -82,6 +86,7 @@ class Engine {
 
         const {renderMethod, framerate, frame} = config;
         this.clock = new Clock();
+        this.fixedClock = new FixedClock(config.fixedRate);
         if (renderMethod === 'offline') {
             const elapsedTime = frame === 0 ? 0 : (1000 / framerate) * frame;
             if (!Number.isFinite(elapsedTime)) {
@@ -169,19 +174,9 @@ class Engine {
         this.frameRequestId = undefined;
         this.phase = 'drawing';
         try {
-            this.clock.tick();
-            this.entityManager.destroyQueuedEntities();
-            if (this.canProcess() && this.needsResize) {
-                this.needsResize = false;
-                if (this.#config.renderMethod === 'realtime') this.#resolution = applyCanvasSize(this.#canvas, this.#config);
-                this.entityManager.resize(this.#resolution);
-            }
-            if (this.canProcess()) this.update();
-            if (this.canProcess()) this.lateUpdate();
-            if (this.canProcess()) this.entityManager.execute(this.frameData);
-            if (this.canProcess()) this.entityManager.finish();
-            this.hasCompletedFrame = this.canProcess();
-            if (this.hasCompletedFrame) this.reportTickEnd();
+            if (this.replayTarget === 0) this.beginFrame();
+            if (this.canProcess() && this.replayTarget > 0) this.runReplayBatch();
+            if (this.canProcess() && this.replayTarget === 0) this.drawFrame();
             this.advance();
         } catch (error) {
             this.finalize('error', [error]);
@@ -228,6 +223,34 @@ class Engine {
         toggleDocumentFullscreen();
     }
 
+    private beginFrame() {
+        this.clock.tick();
+        this.entityManager.destroyQueuedEntities();
+        const {renderMethod, frame, framerate} = this.#config;
+        if (this.canProcess() && this.needsResize) {
+            this.needsResize = false;
+            if (renderMethod === 'realtime') this.#resolution = applyCanvasSize(this.#canvas, this.#config);
+            this.entityManager.resize(this.#resolution);
+        }
+        if (this.canProcess()) this.inputsHandler.update();
+        if (!this.canProcess()) return;
+
+        if (renderMethod === 'realtime') {
+            this.fixedUpdate();
+        } else if (!this.hasCompletedFrame && this.entityManager.hasFixedUpdate()) {
+            this.replayTarget = this.fixedClock.offlineTarget(frame, framerate);
+        }
+    }
+
+    private drawFrame() {
+        this.update();
+        if (this.canProcess()) this.lateUpdate();
+        if (this.canProcess()) this.entityManager.execute(this.frameData);
+        if (this.canProcess()) this.entityManager.finish();
+        this.hasCompletedFrame = this.canProcess();
+        if (this.hasCompletedFrame) this.reportTickEnd();
+    }
+
     private update() {
         this.frameData = {
             ...this.frameData,
@@ -250,8 +273,30 @@ class Engine {
             }
         }
 
-        this.inputsHandler.update();
-        if (this.canProcess()) this.entityManager.update(this.frameData);
+        this.entityManager.update(this.frameData);
+    }
+
+    private fixedUpdate() {
+        if (document.hidden || !this.entityManager.hasFixedUpdate()) return;
+
+        const steps = this.fixedClock.realtimeSteps(this.clock.delta, this.#config.maxFixedSteps);
+        for (let i = 0; i < steps && this.canProcess(); i++) {
+            this.entityManager.fixedUpdate(this.fixedClock.next(this.#resolution));
+        }
+    }
+
+    private runReplayBatch() {
+        const steps = this.replayTarget;
+        const deadline = Clock.now() + REPLAY_BATCH_MS;
+        while (this.fixedClock.completedSteps < steps) {
+            this.entityManager.fixedUpdate(this.fixedClock.next(this.#resolution));
+            if (!this.canProcess()) return;
+            if (Clock.now() >= deadline) break;
+        }
+
+        const step = this.fixedClock.completedSteps;
+        this.reporter?.onReplayProgress?.({state: this.state, frame: this.#config.frame, step, steps, durationMs: Clock.now() - this.runStartedAt});
+        if (step === steps) this.replayTarget = 0;
     }
 
     private lateUpdate() {
