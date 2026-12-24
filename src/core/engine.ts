@@ -94,7 +94,7 @@ class Engine {
             }
             this.clock.setInitialElapsedTime(elapsedTime);
         }
-        this.inputsHandler = new InputsHandler({target: window}, this.canProcess);
+        this.inputsHandler = new InputsHandler({target: window, canvas: renderMethod === 'realtime' ? config.canvas : undefined}, this.canProcess);
         this.entityManager = new EntityManager(this.canProcess);
 
         this.style = document.createElement('style');

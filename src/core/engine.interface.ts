@@ -1,4 +1,4 @@
-import type {KeyAction} from '../interaction/inputs-handler.constants';
+import type {KeyAction, pointerInputs} from '../interaction/inputs-handler.constants';
 
 export type Seed = string | number;
 
@@ -108,6 +108,27 @@ export interface Bind {
     keyAction?: KeyAction;
     command: Command;
     state?: true | null;
+}
+
+export type PointerInput = (typeof pointerInputs)[number];
+
+export interface PointerState {
+    readonly id: number;
+    readonly pointerType: string;
+    readonly x: number;
+    readonly y: number;
+    readonly u: number;
+    readonly v: number;
+    readonly deltaX: number;
+    readonly deltaY: number;
+    readonly pressure: number;
+    readonly isDown: boolean;
+    readonly isInside: boolean;
+}
+
+export interface PointerBind {
+    input: PointerInput;
+    command: {execute: (pointer: PointerState) => void};
 }
 
 export type Callback = (params: {[key: string]: any}) => any;

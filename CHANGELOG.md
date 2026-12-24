@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **[Automatic pointer tracking](docs/interactive-rendering.md#pointers) ([#8](https://github.com/owmo-studio/engine/issues/8)).** Realtime artworks can read `engine.inputsHandler.pointer` or `.pointers` for mouse, touch and pen input. Bind pointer commands to receive individual event positions even for contacts that begin and end between ticks. Offline renders skip tracking.
+- **Repeated clicks.** Multiple `click` or `dblclick` events between ticks now run their commands once per event, in arrival order with pointer commands.
+
 ## 1.2.0 (2026-12-24)
 
 - **Upgrading custom reporters ([#37](https://github.com/owmo-studio/engine/issues/37)).** Rename `onReplayProgress` to `onFastForwardProgress` and the TypeScript type `ReplayProgress` to `FastForwardProgress`. This is a breaking rename: the old callback no longer receives offline `fixedUpdate` progress. The payload and simulation timing are unchanged.

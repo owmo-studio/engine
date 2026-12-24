@@ -110,6 +110,71 @@ engine.inputsHandler.bind({input: 'click', command: reverseOrbit});
 
 Use `dblclick` for a double-click. Call `engine.inputsHandler.unbind(input)` to remove a binding.
 
+### Pointers
+
+Realtime artworks track mouse, pen and touch input on the artwork canvas automatically. After `init()`, use the primary pointer to respond to a drag. No binding or device check is needed.
+
+```js
+const inputs = engine.inputsHandler;
+
+engine.entityManager.register({
+    update() {
+        const pointer = inputs.pointer;
+        if (pointer?.isDown) attractParticles(pointer.x, pointer.y);
+    },
+});
+```
+
+For multiple simultaneous attractors, replace the body of `update()` with:
+
+```js
+for (const pointer of inputs.pointers) {
+    if (pointer.isDown) attractParticles(pointer.x, pointer.y);
+}
+```
+
+`pointers` is a read-only snapshot for this tick. `pointer` is the first tracked pressed contact, otherwise the first hovering mouse or pen, otherwise `undefined`. Lifting one finger leaves the others active. Use IDs, not array indices, to follow individual strokes. A browser can reuse an ID after a contact ends.
+
+| `PointerState` field | Meaning                                                                                                                                                         |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`, `pointerType`  | Browser pointer ID and device type, typically `mouse`, `touch` or `pen`.                                                                                        |
+| `x`, `y`             | Drawing-buffer pixels from the top left. Engine scales the displayed canvas bounds to the actual buffer size, including resolution changes and `canvasPadding`. |
+| `u`, `v`             | Normalized position. The centre is `(0.5, 0.5)`. A drag outside the canvas can go beyond 0–1.                                                                   |
+| `deltaX`, `deltaY`   | Net movement in drawing-buffer pixels since the previous input tick, or since first contact for a new pointer. All fixed steps in the tick see the same values. |
+| `pressure`           | Browser-reported pressure from 0 to 1.                                                                                                                          |
+| `isDown`, `isInside` | Whether the contact is pressed and whether it is inside the canvas. A drag can remain pressed outside.                                                          |
+
+#### Individual events
+
+A quick tap can finish before `update()` sees a pressed pointer. Use commands for actions that must happen once for each event:
+
+```js
+inputs.bind({
+    input: 'pointerdown',
+    command: {
+        execute(pointer) {
+            createRipple(pointer.x, pointer.y);
+        },
+    },
+});
+```
+
+Bind `pointerdown`, `pointermove`, `pointerup`, `pointerenter`, `pointerleave` or `pointercancel`. The command receives an immutable snapshot **at the event**, even if the contact has since moved or disappeared. Pointer, click and double-click commands run in arrival order during the next input phase, before simulation and drawing. Engine preserves each event the browser delivers; it does not generate extra clicks or interpret gestures. Events dispatched during a command wait for the next tick.
+
+Engine captures drags so releases outside the canvas still arrive. Use `isInside` during capture, since the browser may defer enter and leave events. Cancel any unfinished stroke on `pointercancel`: losing focus, hiding the page or unexpectedly losing capture also cancels active presses. By default the realtime canvas uses `touch-action: none` so browser scrolling and zooming do not interrupt a stroke. To allow browser gestures, set an inline `canvas.style.touchAction` before initialization.
+
+Offline renders, including those selected by URL, install no pointer listeners. `pointer` is `undefined`, `pointers` is empty, and no pointer commands run.
+
+#### Testing pointer input
+
+After building Engine, run `node examples/pointer-lab/serve.mjs` from the repository. Open `http://localhost:4178` or use the computer's LAN address on a phone connected to the same network. Stop the server with Ctrl+C.
+
+The lab runs the built `InputsHandler` on its own canvas so you can control the input ticks. Try dragging outside, using two fingers and lifting one, or switching to **Manual** and tapping several times before pressing **Step**. Browser and Engine counts should match after the tick, with zero pending events and errors. **Show moves** includes individual motion events in the log.
+
+To compare a slow input loop with a busy renderer, draw a quick circle in **2 Hz**, then repeat it in **Block 500 ms**. At 2 Hz the browser can dispatch events between input ticks. Block mode deliberately occupies the main thread for 500 ms per frame while a pointer is pressed. Release to stop. The lab keeps the last drag's measurements for each mode.
+
+White dots mark delivered positions. Lines just connect them. **Moves** counts pressed `pointermove` events, and **Max gap** measures the longest interval between consecutive press, move or release timestamps for one pointer. Pausing mid-stroke also increases this gap. When available, **Grouped** counts extra positions the browser exposes through `getCoalescedEvents()`. The lab plots them in amber without sending them to Engine. A dash means the browser provided no sample breakdown, which is common over plain HTTP on a phone. These measurements cannot count hardware samples the browser never reports.
+
 ## Engine state
 
 Keep a reference to `engine.state` to read the current state throughout a run. It is read-only.
