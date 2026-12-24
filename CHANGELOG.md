@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 (2026-12-24)
 
+- **Upgrading custom reporters ([#37](https://github.com/owmo-studio/engine/issues/37)).** Rename `onReplayProgress` to `onFastForwardProgress` and the TypeScript type `ReplayProgress` to `FastForwardProgress`. This is a breaking rename: the old callback no longer receives offline `fixedUpdate` progress. The payload and simulation timing are unchanged.
 - **[Seeded randomness](docs/random.md).** Use `fork(name)` for independent, repeatable streams ([#41](https://github.com/owmo-studio/engine/issues/41)). Add weighted selection, shuffling, sampling and refillable bags under `random.selection` ([#42](https://github.com/owmo-studio/engine/issues/42), [#44](https://github.com/owmo-studio/engine/issues/44)), and triangular, normal, power and exponential draws under `random.distribution` ([#43](https://github.com/owmo-studio/engine/issues/43)).
-- **Random method names.** Prefer `uniform()`, `integer()`, `chance()` and `jitter()`. Existing methods and seeded sequences are unchanged. [Six older names](docs/random.md#existing-artworks) are slated for deprecation, not removal, in 2.0 ([#45](https://github.com/owmo-studio/engine/issues/45)).
-- **Breaking change for custom reporters.** To keep receiving offline `fixedUpdate` progress, rename the 1.1.0 callback to `onFastForwardProgress` and its TypeScript parameter type to `FastForwardProgress`. The old names are no longer supported ([#37](https://github.com/owmo-studio/engine/issues/37)).
+- **Existing artworks.** The same seed, inputs and call order produce the same results as 1.1.0 with the existing `Random` methods. Prefer `uniform()`, `integer()`, `chance()` and `jitter()` for new work. [Six older names](docs/random.md#existing-artworks) are slated for deprecation, not removal, in 2.0 ([#45](https://github.com/owmo-studio/engine/issues/45)).
 
 ## 1.1.0 (2026-12-23)
 
