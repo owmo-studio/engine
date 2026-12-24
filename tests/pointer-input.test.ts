@@ -319,6 +319,22 @@ describe('Canvas pointers', () => {
         expect(execute).toHaveBeenCalledTimes(1);
     });
 
+    test('dispatches interleaved keyboard, pointer and native click events in arrival order', () => {
+        const received: string[] = [];
+        inputs.bind({input: 'KeyA', keyAction: 'down', command: {execute: () => received.push('A')}});
+        inputs.bind({input: 'Space', keyAction: 'up', command: {execute: () => received.push('space')}});
+        inputs.bind({input: 'pointerdown', command: {execute: pointer => received.push('down ' + pointer.id)}});
+        inputs.bind({input: 'pointerup', command: {execute: pointer => received.push('up ' + pointer.id)}});
+        inputs.bind({input: 'click', command: {execute: () => received.push('click')}});
+        send(canvas, 'pointerdown', 7, 100, 50);
+        canvas.dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyA'}));
+        send(canvas, 'pointerup', 7, 100, 50);
+        canvas.click();
+        canvas.dispatchEvent(new KeyboardEvent('keyup', {code: 'Space'}));
+        inputs.update();
+        expect(received).toEqual(['down 7', 'A', 'up 7', 'click', 'space']);
+    });
+
     test('keeps native clicks, double clicks and pointer commands in arrival order with no synthesized clicks', () => {
         const received: string[] = [];
         for (const input of ['click', 'dblclick', 'pointerdown', 'pointerup']) {

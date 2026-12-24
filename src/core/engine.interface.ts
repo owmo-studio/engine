@@ -72,12 +72,12 @@ export interface Resolution {
 }
 
 export interface FrameData {
-    deltaTime: number;
-    elapsedTime: number;
-    resolution: Resolution;
-    sample: number;
-    frame: number;
-    fps: number;
+    readonly deltaTime: number;
+    readonly elapsedTime: number;
+    readonly resolution: Resolution;
+    readonly sample: number;
+    readonly frame: number;
+    readonly fps: number;
 }
 
 export interface FixedStep {

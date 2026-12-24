@@ -1,4 +1,4 @@
-import {Clock, Engine, type RenderMethod} from '../src';
+import {Clock, Engine, type FrameData, type RenderMethod} from '../src';
 
 describe('Engine rendering', () => {
     let engine: Engine;
@@ -436,6 +436,46 @@ describe('Engine rendering', () => {
         engine.shutdown();
         await run;
         expect(calls).toEqual(['first destroy', 'resize', 'second update', 'second destroy']);
+    });
+
+    test.each(['realtime', 'offline'] as const)('%s hooks share a read-only snapshot without changing progress', async renderMethod => {
+        const offline = renderMethod === 'offline';
+        await engine.init(offline ? {renderMethod, frame: 7, samples: 3} : {renderMethod});
+        const updates: FrameData[] = [];
+        const lateUpdates: FrameData[] = [];
+        const draws: FrameData[] = [];
+        const progress: number[] = [];
+        const exported = jest.fn(async () => {});
+        engine.export = exported;
+        engine.reporter = {onTickEnd: info => progress.push(info.renderMethod === 'offline' ? info.sample : info.frame)};
+        engine.entityManager.register({
+            update(data) {
+                updates.push(data);
+                expect(() => {
+                    // @ts-expect-error The sample counter is read-only in both TypeScript and JavaScript.
+                    data.sample = 0;
+                }).toThrow(TypeError);
+                expect(Reflect.set(data, 'frame', 999)).toBe(false);
+            },
+        });
+        engine.entityManager.register({lateUpdate: data => lateUpdates.push(data), execute: data => draws.push(data)});
+        const run = engine.run();
+        for (let i = 0; i < 3; i++) {
+            expect(exported).not.toHaveBeenCalled();
+            jest.advanceTimersToNextTimer();
+        }
+        engine.shutdown();
+        await run;
+        expect(exported).toHaveBeenCalledTimes(offline ? 1 : 0);
+        expect(progress).toEqual([1, 2, 3]);
+        expect(new Set(updates).size).toBe(3);
+        for (const [i, data] of updates.entries()) {
+            expect(Object.isFrozen(data)).toBe(true);
+            expect(Object.isFrozen(data.resolution)).toBe(true);
+            expect(lateUpdates[i]).toBe(data);
+            expect(draws[i]).toBe(data);
+            expect(data).toMatchObject(offline ? {frame: 7, sample: i + 1} : {frame: i + 1, sample: 0});
+        }
     });
 
     test.each([

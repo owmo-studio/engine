@@ -53,7 +53,7 @@ For an exact output size, use `fitMode: 'exact'` and `devicePixelRatio: 1`. The 
 
 Initialize `Random` with `engine.state.seed` after initialization so it uses the resolved seed, including a URL override. Keep the seed, render settings, project source, and exact engine version together to reproduce the render. [Seeded output changed in 1.1.0](random.md). See the [configuration reference](configuration.md) for defaults and URL parameters.
 
-Each offline draw adds one sample of the same frame. In the example, samples 1 through 64 each add one mark to the canvas. All receive the same `elapsedTime`. To render a sequence of stills, initialize a fresh engine for each frame with the same seed and framerate and a new frame index.
+Each offline draw adds one sample of the same frame. In the example, samples 1 through 64 each add one mark to the canvas. Each sample gets a new read-only `FrameData` snapshot with the same `frame` and `elapsedTime`, but a different `sample`. To render a sequence of stills, initialize a fresh engine for each frame with the same seed and framerate and a new frame index.
 
 If your application decides when the render is complete, set `samples: Infinity` in `init()`. Call `finishAndExport()` when the result is ready or `shutdown()` to cancel.
 

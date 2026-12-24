@@ -58,6 +58,8 @@ Register entities after `init()`. When `run()` starts, Engine calls `start()` on
 
 Engine completes each phase for all active entities in registration order before starting the next. For example, a camera in `lateUpdate()` can read a position that another entity set in `update()` that frame. Hooks run synchronously. The [configuration reference](configuration.md) covers canvas sizing and resize timing.
 
+`update`, `lateUpdate` and `execute` receive the same read-only `FrameData` snapshot for a draw. Each draw gets a new snapshot, so you can keep a previous one for comparison. Store changing artwork state on your own objects, not on `FrameData`.
+
 ## Fixed simulation steps
 
 Use `fixedUpdate` when each step depends on the previous one, for example when integrating velocity. Keep the drawing in `execute`. For a shader that can calculate a position directly from the artwork time, ordinary `update` is enough.
@@ -101,6 +103,10 @@ Bind keyboard commands with the physical key’s `KeyboardEvent.code`. `KeyP` fi
 | `down`          | On the initial press. Automatic key repeats are ignored.                                    |
 | `up`            | On release.                                                                                 |
 | `hold`          | Each update while the key is held. Releasing the key or losing focus clears the held state. |
+
+Engine queues every bound press and release in arrival order alongside pointer, click and double-click events. Two complete taps of Space between ticks run a `down` binding twice. A `hold` binding would not run for those taps because Space was already released when the tick began.
+
+After the queued events, Engine runs held keys in binding order, once per input tick regardless of the number of fixed steps. Events dispatched by a command wait until the next tick. Unbinding cancels any remaining commands for that binding, even if you bind the same object again.
 
 Mouse bindings take a command and omit `keyAction`. To let a click reverse the dot as well, add this line before `run()`.
 
@@ -159,7 +165,7 @@ inputs.bind({
 });
 ```
 
-Bind `pointerdown`, `pointermove`, `pointerup`, `pointerenter`, `pointerleave` or `pointercancel`. The command receives an immutable snapshot **at the event**, even if the contact has since moved or disappeared. Pointer, click and double-click commands run in arrival order during the next input phase, before simulation and drawing. Engine preserves each event the browser delivers; it does not generate extra clicks or interpret gestures. Events dispatched during a command wait for the next tick.
+Bind `pointerdown`, `pointermove`, `pointerup`, `pointerenter`, `pointerleave` or `pointercancel`. The command receives an immutable snapshot **at the event**, even if the contact has since moved or disappeared. Engine delivers these commands in the next [input phase](#input), before simulation and drawing. It preserves each event the browser delivers; it does not generate extra clicks or interpret gestures.
 
 Engine captures drags so releases outside the canvas still arrive. Use `isInside` during capture, since the browser may defer enter and leave events. Cancel any unfinished stroke on `pointercancel`: losing focus, hiding the page or unexpectedly losing capture also cancels active presses. By default the realtime canvas uses `touch-action: none` so browser scrolling and zooming do not interrupt a stroke. To allow browser gestures, set an inline `canvas.style.touchAction` before initialization.
 

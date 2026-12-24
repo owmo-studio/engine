@@ -170,6 +170,138 @@ describe('Pipeline', () => {
         expect(pipeline.outputs).toBe(outputs);
     });
 
+    test.each(['root', 'child'])('a failed %s requires reset before a complete retry', failureAt => {
+        const failure = new Error('draw failed');
+        const source = jest.fn(() => ({value: 12}));
+        const draw = jest.fn(({value}) => ({pixel: value * 2}));
+        const fail = () => {
+            throw failure;
+        };
+        if (failureAt === 'root') source.mockImplementationOnce(fail);
+        else draw.mockImplementationOnce(fail);
+        const root = new Node({label: 'source', callback: source});
+        const child = new Node({label: 'draw', parents: [root], callback: draw});
+        const pipeline = new Pipeline({nodes: [root, child]});
+        try {
+            expect(() => pipeline.execute()).toThrow(failure);
+            expect(child.hasExecuted).toBe(false);
+            expect(() => pipeline.execute()).toThrow(/reset/i);
+            expect(() => pipeline.execute()).toThrow(/reset/i);
+            expect(source).toHaveBeenCalledTimes(1);
+            expect(draw).toHaveBeenCalledTimes(failureAt === 'root' ? 0 : 1);
+            expect(pipeline.hasExecuted).toBe(false);
+            expect(pipeline.outputs).toEqual({});
+
+            pipeline.reset();
+            expect(root.hasExecuted).toBe(false);
+            pipeline.execute();
+            pipeline.execute();
+            expect(source).toHaveBeenCalledTimes(2);
+            expect(draw).toHaveBeenCalledTimes(failureAt === 'root' ? 1 : 2);
+            expect(pipeline.hasExecuted).toBe(true);
+            expect(pipeline.outputs).toEqual({source: {value: 12}, draw: {pixel: 24}});
+        } finally {
+            pipeline.destroy();
+        }
+    });
+
+    test('an incomplete graph cannot publish a partial result', () => {
+        const root = new Node({callback: () => ({value: 1})});
+        root.execute({});
+        const child = new Node({label: 'child', parents: [root], callback: params => params});
+        const pipeline = new Pipeline({nodes: [root, child]});
+        try {
+            const outputs = pipeline.outputs;
+            expect(() => pipeline.execute()).toThrow(/did not execute node child/);
+            expect(outputs).toEqual({});
+            expect(pipeline.hasExecuted).toBe(false);
+            pipeline.reset();
+            pipeline.execute();
+            expect(pipeline.outputs.child).toEqual({value: 1});
+        } finally {
+            pipeline.destroy();
+        }
+    });
+
+    test.each(['reset', 'execute'] as const)('cannot %s the same pipeline while it is running', action => {
+        const callback = jest.fn().mockImplementationOnce(() => pipeline[action]());
+        const pipeline = new Pipeline({nodes: [new Node({callback})]});
+        try {
+            expect(() => pipeline.execute()).toThrow(/running/);
+            expect(pipeline.hasExecuted).toBe(false);
+            pipeline.reset();
+            pipeline.execute();
+            expect(pipeline.hasExecuted).toBe(true);
+        } finally {
+            pipeline.destroy();
+        }
+    });
+
+    test('destroying a failed pipeline releases its nodes and makes later execution a no-op', () => {
+        const node = new Node({
+            callback: () => {
+                throw new Error('failed');
+            },
+        });
+        const pipeline = new Pipeline({nodes: [node]});
+        expect(() => pipeline.execute()).toThrow('failed');
+        pipeline.destroy();
+        pipeline.execute();
+        expect(node.isDestroyed).toBe(true);
+        expect(pipeline.hasExecuted).toBe(false);
+        expect(pipeline.outputs).toEqual({});
+    });
+
+    test('a wide join reads each output once, only after the last parent completes', () => {
+        const reads: number[] = [];
+        let completed = 0;
+        const parents = Array.from(
+            {length: 64},
+            (_, index) =>
+                new Node({
+                    callback: () => {
+                        completed++;
+                        return {
+                            get value() {
+                                expect(completed).toBe(64);
+                                reads.push(index);
+                                return index;
+                            },
+                            ['key' + index]: index,
+                        };
+                    },
+                }),
+        );
+        const join = new Node({parents, callback: params => params});
+        const pipeline = new Pipeline({nodes: [...parents, join], globals: {value: -1, scale: 2}});
+        try {
+            pipeline.execute();
+            pipeline.execute();
+            expect(reads).toEqual(parents.map((_, index) => index));
+            expect(join.output).toMatchObject({value: 63, key0: 0, key63: 63, scale: 2});
+            reads.length = 0;
+            completed = 0;
+            pipeline.reset();
+            pipeline.execute();
+            expect(reads).toHaveLength(64);
+        } finally {
+            pipeline.destroy();
+        }
+    });
+
+    test('merges parents in declared order even when they finish in reverse', () => {
+        const first = new Node({callback: () => ({color: 'red'})});
+        const last = new Node({callback: () => ({color: 'green'})});
+        const join = new Node({parents: [first, last], callback: params => params});
+        const pipeline = new Pipeline({nodes: [last, first, join], globals: {color: 'blue'}});
+        try {
+            pipeline.execute();
+            expect(join.output).toEqual({color: 'green'});
+        } finally {
+            pipeline.destroy();
+        }
+    });
+
     test('executes every component once per reset and collects outputs by label', () => {
         const globals = {exposure: 2};
         const source = new Node({label: 'source', callback: params => ({gain: params.exposure})});

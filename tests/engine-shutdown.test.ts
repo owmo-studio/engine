@@ -291,9 +291,12 @@ describe('Engine shutdown', () => {
 
     test('Escape on the last offline sample skips the remaining commands, draw, and export', async () => {
         await engine.init({renderMethod: 'offline', samples: 1});
+        const before = jest.fn();
         const skip = jest.fn();
         const destroy = jest.fn();
+        engine.inputsHandler.bind({input: 'KeyB', keyAction: 'down', command: {execute: before}});
         engine.inputsHandler.bind({input: 'KeyA', keyAction: 'down', command: {execute: skip}});
+        engine.inputsHandler.bind({input: 'Space', keyAction: 'hold', command: {execute: skip}});
         engine.inputsHandler.bind({
             input: 'Escape',
             keyAction: 'down',
@@ -306,10 +309,13 @@ describe('Engine shutdown', () => {
         });
         engine.entityManager.register({update: skip, lateUpdate: skip, execute: skip, finish: skip, destroy});
         const run = engine.run();
-        window.dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyA', key: 'a'}));
+        window.dispatchEvent(new KeyboardEvent('keydown', {code: 'Space'}));
+        window.dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyB'}));
         window.dispatchEvent(new KeyboardEvent('keydown', {code: 'Escape', key: 'Escape'}));
+        window.dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyA', key: 'a'}));
         nextFrame();
         await run;
+        expect(before).toHaveBeenCalledTimes(1);
         expect(skip).not.toHaveBeenCalled();
         expect(engine.export).not.toHaveBeenCalled();
         expect(destroy).toHaveBeenCalledTimes(1);

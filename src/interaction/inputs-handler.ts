@@ -1,5 +1,5 @@
 import {targetRegistrar} from './target-registrar';
-import type {Bind, Entity, Command, PointerBind, PointerState} from '../core/engine.interface';
+import type {Bind, Entity, PointerBind, PointerState} from '../core/engine.interface';
 import {noPointers, PointerTracker} from './pointer-tracker';
 import {
     KEY_ACTION_DOWN,
@@ -14,7 +14,10 @@ import {
 
 export type Target = Window | Document | HTMLCanvasElement | HTMLElement;
 
-type EventCommand = (pointer?: PointerState) => void;
+interface InputBinding {
+    key?: Bind;
+    execute: (pointer?: PointerState) => void;
+}
 
 function isPointerBind(bind: Bind | PointerBind): bind is PointerBind {
     return pointerInputs.some(input => input === bind.input);
@@ -27,13 +30,10 @@ export class InputsHandler implements Entity {
     private blurWindow?: Window | null;
     private isUpdating = false;
 
-    private keyBindings: {[key: string]: Bind} = {};
-    private deferredStateChanges = new Map<Bind, true | null>();
-    private keyCommands: Array<Command> = [];
-
     private readonly tracker?: PointerTracker;
-    private readonly eventBindings = new Map<string, EventCommand>();
-    private pendingEvents: {input: string; command: EventCommand; pointer?: PointerState}[] = [];
+    private readonly bindings = new Map<string, InputBinding>();
+    private readonly deferredStateChanges = new Map<Bind, true | null>();
+    private pendingEvents: {input: string; binding: InputBinding; pointer?: PointerState}[] = [];
 
     private eventListeners: {[key: string]: (e: Event) => void} = {};
 
@@ -61,28 +61,29 @@ export class InputsHandler implements Entity {
         else bind.state = state;
     }
 
-    private handleKeyDown = (e: Event): void => {
-        if (!(e instanceof KeyboardEvent)) return;
-        const bind = this.keyBindings[e.code];
-        if (bind?.keyAction === KEY_ACTION_HOLD || (bind?.keyAction === KEY_ACTION_DOWN && !e.repeat)) this.setBindState(bind, true);
-    };
-
-    private handleKeyUp = (e: Event): void => {
-        if (!(e instanceof KeyboardEvent)) return;
-        const bind = this.keyBindings[e.code];
-        if (bind?.keyAction === KEY_ACTION_HOLD) this.setBindState(bind, null);
-        if (bind?.keyAction === KEY_ACTION_UP) this.setBindState(bind, true);
+    private handleKey = (event: Event) => {
+        if (!(event instanceof KeyboardEvent)) return;
+        const pressed = event.type === 'keydown';
+        if (pressed && event.repeat) return;
+        const bind = this.bindings.get(event.code)?.key;
+        if (!bind) return;
+        if (bind.keyAction === KEY_ACTION_HOLD) {
+            this.setBindState(bind, pressed ? true : null);
+        } else if (bind.keyAction === (pressed ? KEY_ACTION_DOWN : KEY_ACTION_UP)) {
+            this.setBindState(bind, true);
+            this.queueEvent(event.code);
+        }
     };
 
     private releaseHeldKeys = () => {
-        for (const bind of Object.values(this.keyBindings)) {
-            if (bind.keyAction === KEY_ACTION_HOLD) this.setBindState(bind, null);
+        for (const {key} of this.bindings.values()) {
+            if (key?.keyAction === KEY_ACTION_HOLD) this.setBindState(key, null);
         }
     };
 
     private queueEvent = (input: string, pointer?: PointerState) => {
-        const command = this.eventBindings.get(input);
-        if (command) this.pendingEvents.push({input, command, pointer});
+        const binding = this.bindings.get(input);
+        if (binding) this.pendingEvents.push({input, binding, pointer});
     };
 
     private handleClick = (event: Event) => {
@@ -96,7 +97,7 @@ export class InputsHandler implements Entity {
     }
 
     isBound(input: string) {
-        return Object.hasOwn(this.keyBindings, input) || this.eventBindings.has(input);
+        return this.bindings.has(input);
     }
 
     bind(bind: PointerBind): void;
@@ -114,15 +115,17 @@ export class InputsHandler implements Entity {
         }
 
         if (isPointerBind(bind)) {
-            this.eventBindings.set(input, pointer => {
-                if (pointer) bind.command.execute(pointer);
+            this.bindings.set(input, {
+                execute: pointer => {
+                    if (pointer) bind.command.execute(pointer);
+                },
             });
         } else if (validMouseEvents.has(input)) {
             this.listen(input, this.handleClick);
-            this.eventBindings.set(input, () => bind.command.execute());
+            this.bindings.set(input, {execute: () => bind.command.execute()});
         } else {
             this.setupKeyboardBinding(bind);
-            this.keyBindings[input] = bind;
+            this.bindings.set(input, {key: bind, execute: () => bind.command.execute()});
         }
     }
 
@@ -139,8 +142,8 @@ export class InputsHandler implements Entity {
             throw new Error(`Invalid keyAction "${String(keyAction)}". Expected: ${expected}.`);
         }
 
-        if (keyAction === KEY_ACTION_UP || keyAction === KEY_ACTION_HOLD) this.listen('keyup', this.handleKeyUp);
-        if (keyAction === KEY_ACTION_DOWN || keyAction === KEY_ACTION_HOLD) this.listen('keydown', this.handleKeyDown);
+        if (keyAction === KEY_ACTION_UP || keyAction === KEY_ACTION_HOLD) this.listen('keyup', this.handleKey);
+        if (keyAction === KEY_ACTION_DOWN || keyAction === KEY_ACTION_HOLD) this.listen('keydown', this.handleKey);
         if (keyAction === KEY_ACTION_HOLD && !this.eventListeners.blur) {
             this.listen('blur', this.releaseHeldKeys);
             if ('defaultView' in this.target) this.blurWindow = this.target.defaultView;
@@ -150,14 +153,15 @@ export class InputsHandler implements Entity {
     }
 
     unbind(input: string) {
-        if (this.eventBindings.delete(input)) return;
-        if (this.isBound(input)) {
-            const bind = this.keyBindings[input];
-            bind.state = null;
-            this.deferredStateChanges.delete(bind);
-            delete this.keyBindings[input];
-        } else {
+        const binding = this.bindings.get(input);
+        if (!binding) {
             console.warn(`Bind input ${input} was not bound`);
+            return;
+        }
+        this.bindings.delete(input);
+        if (binding.key) {
+            binding.key.state = null;
+            this.deferredStateChanges.delete(binding.key);
         }
     }
 
@@ -166,26 +170,20 @@ export class InputsHandler implements Entity {
         this.isUpdating = true;
 
         try {
+            if (this.deferredStateChanges.size) this.lateUpdate();
             this.tracker?.update();
             const events = this.pendingEvents;
             this.pendingEvents = [];
-            for (const key of Object.keys(this.keyBindings)) {
-                const bind = this.keyBindings[key];
-                if (bind.state) {
-                    this.keyCommands.push(bind.command);
-                    if (bind.keyAction !== KEY_ACTION_HOLD) {
-                        bind.state = null;
-                    }
-                }
+            for (const [input, binding] of this.bindings) {
+                const {key} = binding;
+                if (!key?.state) continue;
+                if (key.keyAction === KEY_ACTION_HOLD) events.push({input, binding});
+                else key.state = null;
             }
 
-            while (this.keyCommands.length > 0 && this.canProcess()) {
-                const command = this.keyCommands.pop();
-                command?.execute();
-            }
-            for (const {input, command, pointer} of events) {
+            for (const {input, binding, pointer} of events) {
                 if (this.destroyed || !this.canProcess()) break;
-                if (this.eventBindings.get(input) === command) command(pointer);
+                if (this.bindings.get(input) === binding) binding.execute(pointer);
             }
         } finally {
             this.isUpdating = false;
@@ -204,18 +202,16 @@ export class InputsHandler implements Entity {
         this.destroyed = true;
         targetRegistrar.delist(this.target);
         this.tracker?.destroy();
-        this.eventBindings.clear();
+        for (const {key} of this.bindings.values()) {
+            if (key?.state) key.state = null;
+        }
+        this.bindings.clear();
         this.pendingEvents.length = 0;
         for (const key of Object.keys(this.eventListeners)) {
             this.target.removeEventListener(key, this.eventListeners[key]);
         }
         this.blurWindow?.removeEventListener('blur', this.releaseHeldKeys);
         this.eventListeners = {};
-        for (const bind of Object.values(this.keyBindings)) {
-            if (bind.state) bind.state = null;
-        }
-        this.keyBindings = {};
-        this.keyCommands.length = 0;
         this.deferredStateChanges.clear();
     }
 }
