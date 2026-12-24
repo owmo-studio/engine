@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0 (unreleased)
+
+- **Seeded output changes for all seed types.** `new Random({seed})` now uses xoshiro128\*\* with four MurmurHash3-derived state words. This fixes the identical even/odd streams and the early bias for nearby seeds ([#32](https://github.com/owmo-studio/engine/issues/32)). The public API stays the same. Non-finite numeric seeds now throw, matching Engine configuration.
+- **Existing artwork:** pin 1.0.0 or preserve its generator in the project before upgrading. This also applies to hash seeds. See [seeded randomness](docs/random.md).
+
 ## 1.0.0 (2026-12-04)
 
 ### Migrating from 0.8.0

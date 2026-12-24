@@ -13,3 +13,14 @@ INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
 LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
 OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
+
+Third-party components in src/stochastic/prng.ts
+
+- xoshiro128\*\* 1.1, David Blackman and Sebastiano Vigna (2018).
+  Public domain; the authors also grant permission to use, modify and
+  distribute the software for any purpose, with or without fee.
+  https://prng.di.unimi.it/xoshiro128starstar.c
+- MurmurHash3 x86_32, Austin Appleby. Public domain.
+  https://github.com/aappleby/smhasher/blob/master/src/MurmurHash3.cpp
+
+Both reference implementations are provided without warranty.

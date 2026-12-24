@@ -7,7 +7,7 @@ A browser-based TypeScript engine for still rendering and real-time interactive 
 - **Game-like update and draw loop.** Process input, update application state, then draw each frame. Your application supplies the Canvas 2D or WebGL drawing code.
 - **Node-based pipelines.** Connect passes into a graph that can branch and rejoin. Each node runs after its dependencies have finished and receives their outputs.
 - **Offline rendering.** Render a still at a chosen resolution and frame time, accumulate samples across ticks, and export when the render is ready.
-- **Seeded randomness.** Give a `Random` instance a seed to replay the same sequence across runs.
+- **Seeded randomness.** Give a `Random` instance a seed to replay the same sequence across runs. [Version 1.1.0 changes seeded output](docs/random.md).
 - **Input bindings.** Bind commands to physical key presses, releases, and holds, or to mouse clicks and double-clicks.
 
 ## Install
