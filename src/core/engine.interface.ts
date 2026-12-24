@@ -15,7 +15,7 @@ export type TickInfo = {state: EngineState; frame: number; durationMs: number} &
     | {renderMethod: 'offline'; sample: number; samples: number}
 );
 
-export interface ReplayProgress {
+export interface FastForwardProgress {
     state: EngineState;
     frame: number;
     step: number;
@@ -24,7 +24,7 @@ export interface ReplayProgress {
 }
 
 export interface Reporter {
-    onReplayProgress?: (info: ReplayProgress) => void;
+    onFastForwardProgress?: (info: FastForwardProgress) => void;
     onTickEnd?: (info: TickInfo) => void;
     onExportComplete?: (info: ExportInfo) => void;
 }

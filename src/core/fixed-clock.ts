@@ -15,13 +15,13 @@ export class FixedClock {
         return this.step;
     }
 
-    offlineTarget(frame: number, framerate: number) {
+    calculateFastForwardTarget(frame: number, framerate: number) {
         if (frame < 0) throw new Error(`Offline fixedUpdate requires a nonnegative frame. Received ${frame}.`);
         if (frame === 0) return 0;
         const steps = frame * (this.rate / framerate);
-        const target = Math.floor(steps + Math.min(STEP_TOLERANCE, steps * Number.EPSILON));
-        if (!Number.isSafeInteger(target)) throw new Error(`Offline fixedUpdate step count exceeds the safe integer range for frame ${frame}.`);
-        return target;
+        const fastForwardTarget = Math.floor(steps + Math.min(STEP_TOLERANCE, steps * Number.EPSILON));
+        if (!Number.isSafeInteger(fastForwardTarget)) throw new Error(`Offline fixedUpdate step count exceeds the safe integer range for frame ${frame}.`);
+        return fastForwardTarget;
     }
 
     realtimeSteps(deltaMs: number, limit: number) {

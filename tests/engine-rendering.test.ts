@@ -290,7 +290,7 @@ describe('Engine rendering', () => {
             await expect(engine.init({renderMethod: 'realtime'})).rejects.toThrow(new RegExp(`Invalid ${option} .* in URL config`));
         });
 
-        test('URL switches a realtime artwork to offline replay and overrides the fixed settings', async () => {
+        test('URL switches a realtime artwork to offline fast-forward and overrides the fixed settings', async () => {
             setUrlConfig({renderMethod: 'offline', frame: 1, framerate: 30, fixedRate: 120, maxFixedSteps: 1});
             await engine.init({renderMethod: 'realtime', fixedRate: 60, maxFixedSteps: 3});
             expect(engine.config).toMatchObject({fixedRate: 120, maxFixedSteps: 1});

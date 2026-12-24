@@ -90,7 +90,7 @@ Each pass visits active entities in registration order. For two steps that means
 
 At the default 60 steps per second, a 30 Hz display normally runs two steps per draw. A 120 Hz display normally alternates between zero and one. Input and the regular frame hooks still run once per draw. The simulation ignores time spent hidden. After a stall, Engine runs at most `maxFixedSteps` steps (default 5), drops any remaining whole steps and keeps the fraction for the next draw. Simulation time can therefore fall behind the frame clock. At 240 steps per second and 30 draws per second, keeping pace requires a cap of at least 8.
 
-The cap limits simulation steps, not GPU work. The hook is synchronous. If the same artwork runs offline, Engine [replays the simulation before drawing](static-rendering.md#replaying-a-simulation) instead of following the browser clock.
+The cap limits simulation steps, not GPU work. The hook is synchronous. If the same artwork runs offline, Engine [fast-forwards the simulation before drawing](static-rendering.md#fast-forwarding-a-simulation) instead of following the browser clock.
 
 ## Input
 
