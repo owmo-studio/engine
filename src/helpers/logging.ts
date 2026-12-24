@@ -11,7 +11,7 @@ function formatElapsedTime(elapsedTime: number) {
 }
 
 export const consoleReporter = {
-    onReplayProgress(info) {
+    onFastForwardProgress(info) {
         console.log(`Offline | Frame ${info.frame} | Step ${info.step}/${info.steps} | ${formatElapsedTime(info.durationMs)}`);
     },
     onTickEnd(info) {

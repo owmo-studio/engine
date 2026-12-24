@@ -15,7 +15,7 @@ import type {EngineOutcome, EnginePhase} from './engine.types';
 import {createFPSCalculator} from '../helpers/fps';
 import * as ERR from './engine.errors';
 
-const REPLAY_BATCH_MS = 4;
+const FAST_FORWARD_BATCH_MS = 4;
 const defaultExport = async () => {};
 
 class Engine {
@@ -48,7 +48,7 @@ class Engine {
     private readonly calculateFPS = createFPSCalculator();
     private clock!: Clock;
     private fixedClock!: FixedClock;
-    private replayTarget = 0;
+    private fastForwardTarget = 0;
     private runStartedAt = 0;
     private frameData: FrameData = {
         deltaTime: 0,
@@ -174,9 +174,9 @@ class Engine {
         this.frameRequestId = undefined;
         this.phase = 'drawing';
         try {
-            if (this.replayTarget === 0) this.beginFrame();
-            if (this.canProcess() && this.replayTarget > 0) this.runReplayBatch();
-            if (this.canProcess() && this.replayTarget === 0) this.drawFrame();
+            if (this.fastForwardTarget === 0) this.beginFrame();
+            if (this.canProcess() && this.fastForwardTarget > 0) this.runFastForwardBatch();
+            if (this.canProcess() && this.fastForwardTarget === 0) this.drawFrame();
             this.advance();
         } catch (error) {
             this.finalize('error', [error]);
@@ -238,7 +238,7 @@ class Engine {
         if (renderMethod === 'realtime') {
             this.fixedUpdate();
         } else if (!this.hasCompletedFrame && this.entityManager.hasFixedUpdate()) {
-            this.replayTarget = this.fixedClock.offlineTarget(frame, framerate);
+            this.fastForwardTarget = this.fixedClock.calculateFastForwardTarget(frame, framerate);
         }
     }
 
@@ -285,9 +285,9 @@ class Engine {
         }
     }
 
-    private runReplayBatch() {
-        const steps = this.replayTarget;
-        const deadline = Clock.now() + REPLAY_BATCH_MS;
+    private runFastForwardBatch() {
+        const steps = this.fastForwardTarget;
+        const deadline = Clock.now() + FAST_FORWARD_BATCH_MS;
         while (this.fixedClock.completedSteps < steps) {
             this.entityManager.fixedUpdate(this.fixedClock.next(this.#resolution));
             if (!this.canProcess()) return;
@@ -295,8 +295,8 @@ class Engine {
         }
 
         const step = this.fixedClock.completedSteps;
-        this.reporter?.onReplayProgress?.({state: this.state, frame: this.#config.frame, step, steps, durationMs: Clock.now() - this.runStartedAt});
-        if (step === steps) this.replayTarget = 0;
+        this.reporter?.onFastForwardProgress?.({state: this.state, frame: this.#config.frame, step, steps, durationMs: Clock.now() - this.runStartedAt});
+        if (step === steps) this.fastForwardTarget = 0;
     }
 
     private lateUpdate() {

@@ -35,7 +35,7 @@ These settings apply to entities with a [`fixedUpdate` hook](interactive-renderi
 | `fixedRate`     | `60`    | Finite positive steps per second, including fractional rates. The step duration `1000 / fixedRate` must be finite.      |
 | `maxFixedSteps` | `5`     | Positive safe integer. Realtime only: maximum steps per draw. Excess whole steps are dropped; partial steps carry over. |
 
-An [offline replay](static-rendering.md#replaying-a-simulation) requires a nonnegative frame and a safe integer step count. Engine checks these at run time, when it knows whether there is an active hook. Without one, negative frame indices remain valid.
+[Fast-forwarding an offline simulation](static-rendering.md#fast-forwarding-a-simulation) requires a nonnegative frame and a safe integer step count. Engine checks these at run time, when it knows whether there is an active hook. Without one, negative frame indices remain valid.
 
 ## Canvas and sizing
 

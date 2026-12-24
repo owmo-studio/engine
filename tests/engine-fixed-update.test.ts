@@ -193,7 +193,7 @@ describe('Fixed updates', () => {
         await engine.init({renderMethod, frame: 8});
         const skip = jest.fn();
         engine.export = skip;
-        engine.reporter = {onReplayProgress: skip, onTickEnd: skip};
+        engine.reporter = {onFastForwardProgress: skip, onTickEnd: skip};
         const first = jest.fn(() => engine.shutdown());
         engine.entityManager.register({fixedUpdate: first, update: skip});
         engine.entityManager.register({fixedUpdate: skip, execute: skip});
@@ -232,7 +232,7 @@ describe('Fixed updates', () => {
         [11, 29.97, 29.97, 11],
         [1001, 60, 60000 / 1001, 1000],
         [30, 30, 240, 240],
-    ])('offline frame %s at %s fps and %s Hz replays %s steps without rounding the artwork time', async (frame, framerate, fixedRate, expected) => {
+    ])('offline frame %s at %s fps and %s Hz fast-forwards %s steps without rounding the artwork time', async (frame, framerate, fixedRate, expected) => {
         await engine.init({renderMethod: 'offline', frame, framerate, fixedRate, maxFixedSteps: 1, samples: 2});
         const steps: number[] = [];
         const samples: number[][] = [];
@@ -283,11 +283,11 @@ describe('Fixed updates', () => {
         expect(results).toEqual(Array(count).fill(expected));
     });
 
-    test('replay batches report progress without producing samples, repeated resize or extra phase callbacks', async () => {
+    test('fast-forward batches report progress without producing samples, repeated resize or extra phase callbacks', async () => {
         await engine.init({renderMethod: 'offline', frame: 2, framerate: 30, samples: 2});
         const events: string[] = [];
         engine.reporter = {
-            onReplayProgress: ({frame, step, steps, durationMs}) => events.push(`frame ${frame}: ${step}/${steps} at ${durationMs}`),
+            onFastForwardProgress: ({frame, step, steps, durationMs}) => events.push(`frame ${frame}: ${step}/${steps} at ${durationMs}`),
             onTickEnd: info => {
                 if (info.renderMethod === 'offline') events.push('sample ' + info.sample);
             },
@@ -327,7 +327,7 @@ describe('Fixed updates', () => {
         ]);
     });
 
-    test('replay yields do not repeat held commands before the first sample', async () => {
+    test('yielding between fast-forward batches does not repeat held commands before the first sample', async () => {
         await engine.init({renderMethod: 'offline', frame: 2});
         const execute = jest.fn();
         engine.inputsHandler.bind({input: 'KeyA', keyAction: 'hold', command: {execute}});
@@ -343,7 +343,7 @@ describe('Fixed updates', () => {
         expect(execute).toHaveBeenCalledTimes(1);
     });
 
-    test('a queued removal is independent of offline batch boundaries', async () => {
+    test('a queued removal is independent of fast-forward batch boundaries', async () => {
         await engine.init({renderMethod: 'offline', frame: 2, samples: 2});
         const calls: string[] = [];
         const entity = {
@@ -363,7 +363,7 @@ describe('Fixed updates', () => {
         expect(calls).toEqual(['step', 'step', 'step', 'step', 'draw', 'destroy']);
     });
 
-    test('shutdown between replay batches cancels before any draw or export', async () => {
+    test('shutdown between fast-forward batches cancels before any draw or export', async () => {
         await engine.init({renderMethod: 'offline', frame: 1000});
         const skip = jest.fn();
         const fixedUpdate = jest.fn(() => {
@@ -380,7 +380,7 @@ describe('Fixed updates', () => {
         expect(pending).toBeUndefined();
     });
 
-    test.each(['inside', 'between'])('finish requested %s batches waits for the target and one complete sample', async timing => {
+    test.each(['inside', 'between'])('finish requested %s fast-forward batches waits for the target and one complete sample', async timing => {
         await engine.init({renderMethod: 'offline', frame: 2, samples: Infinity});
         const events: string[] = [];
         engine.entityManager.register({
@@ -413,7 +413,7 @@ describe('Fixed updates', () => {
             engine = new Engine();
             await engine.init({renderMethod: 'offline', frame});
             const fixedUpdate = jest.fn(() => {
-                throw new Error('Unexpected replay');
+                throw new Error('Unexpected fast-forward');
             });
             const draw = jest.fn();
             engine.entityManager.register({isActive, fixedUpdate});
@@ -427,13 +427,13 @@ describe('Fixed updates', () => {
         }
     });
 
-    test.each(['shutdown', 'throw'])('replay progress can %s before the first sample', async action => {
+    test.each(['shutdown', 'throw'])('fast-forward progress can %s before the first sample', async action => {
         await engine.init({renderMethod: 'offline', frame: 1});
         const skip = jest.fn();
         const destroy = jest.fn();
         engine.export = skip;
         engine.reporter = {
-            onReplayProgress() {
+            onFastForwardProgress() {
                 if (action === 'throw') throw new Error('progress failed');
                 engine.shutdown();
             },
@@ -449,7 +449,7 @@ describe('Fixed updates', () => {
         expect(pending).toBeUndefined();
     });
 
-    test('the preset labels replay progress separately from samples', async () => {
+    test('the preset labels fast-forward progress separately from samples', async () => {
         const log = jest.spyOn(console, 'log').mockImplementation(() => {});
         await engine.init({renderMethod: 'offline', frame: 1});
         engine.reporter = consoleReporter;
