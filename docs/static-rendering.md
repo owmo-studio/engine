@@ -28,7 +28,7 @@ engine.entityManager.register({
         }
         ctx.fillStyle = '#e6a55a';
         ctx.beginPath();
-        ctx.arc(random.num(0, resolution.width), random.num(0, resolution.height), 8, 0, Math.PI * 2);
+        ctx.arc(random.uniform(resolution.width), random.uniform(resolution.height), 8, 0, Math.PI * 2);
         ctx.fill();
     },
 });

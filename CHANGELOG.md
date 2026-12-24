@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **[Seeded randomness](docs/random.md).** Use `fork(name)` for independent, repeatable streams ([#41](https://github.com/owmo-studio/engine/issues/41)). Add weighted selection, shuffling, sampling and refillable bags under `random.selection` ([#42](https://github.com/owmo-studio/engine/issues/42), [#44](https://github.com/owmo-studio/engine/issues/44)), and triangular, normal, power and exponential draws under `random.distribution` ([#43](https://github.com/owmo-studio/engine/issues/43)).
+- **Random method names.** Prefer `uniform()`, `integer()`, `chance()` and `jitter()`. Existing methods and seeded sequences are unchanged. [Six older names](docs/random.md#existing-artworks) are slated for deprecation, not removal, in 2.0 ([#45](https://github.com/owmo-studio/engine/issues/45)).
 - **Breaking change for custom reporters.** To keep receiving offline `fixedUpdate` progress, rename the 1.1.0 callback to `onFastForwardProgress` and its TypeScript parameter type to `FastForwardProgress`. The old names are no longer supported ([#37](https://github.com/owmo-studio/engine/issues/37)).
 
 ## 1.1.0 (2026-12-23)
