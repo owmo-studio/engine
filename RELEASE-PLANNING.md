@@ -1,10 +1,19 @@
-# Engine 1.0 release planning
+# Engine release planning
 
-## Verify the final 1.0.0 package
+## 1.1.0 (unreleased)
+
+- The Random change for [#32](https://github.com/owmo-studio/engine/issues/32) is part of this release, not the entire release. Build and pack the final release commit after the remaining feature lands. Do not use a development tarball for publication.
+- For existing editions, verify the archived seed against the project's frozen generator, including any independent composition, style and jitter streams.
+- For projects adopting the new sequence, verify seeded parameters and refresh pixel references on the target renderer. After publication, replace local Engine links with the exact registry version, refresh lockfiles and verify clean builds.
+- Do not change the 1.0.0 artifacts. The [migration notes](docs/random.md) apply to string hashes as well as numbers.
+
+## 1.0 release planning
+
+### Verify the final 1.0.0 package
 
 Repeat the isolated 256 × 256 Entropy render on `0-ALPHA` with seed `0x6c0827efe6858a70bd1fcdbafc489156ebf3f1129de0e66d40373821387047c9`. Check the final pixels against the baseline using the versioned tarball.
 
-## Downstream follow-up after v1
+### Downstream follow-up after v1
 
 - **Entropy**. Update `splitHash` to remove a leading `0x` only when present before splitting the composition and style seeds, including the `A` and `B` URL overrides. Pass the original seed verbatim to the jitter generator. Apply the change to the variants that share this code, including `0-ALPHA` and the portrait branches. Replay the archived prefixed seed against its baseline and check that a new 64-digit seed splits into two 32-digit halves.
 - **Orthomaps and Path Marcher**. Initialize the engine with `samples: Infinity` and pass the application’s finite samples-per-pixel target directly to the renderer. Remove `logRenderInfo` and the adapter's config writes and restores. Keep tile progress in Path Marcher's `onProgress`, select `consoleReporter.onExportComplete` for total duration, and call `finishAndExport()` when the final GPU fence signals. Check one tiled render through export when upgrading.

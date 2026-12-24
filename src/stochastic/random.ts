@@ -1,12 +1,12 @@
-import {Seed} from '../types';
-import {SFC32} from './prng';
+import type {Seed} from '../types';
+import {Xoshiro128StarStar} from './prng';
 
 export interface RandomParams {
     seed?: Seed;
 }
 
 export class Random {
-    private readonly prng: SFC32;
+    private readonly prng: Xoshiro128StarStar;
 
     constructor(params: RandomParams) {
         if (arguments.length !== 1 || params === null || typeof params !== 'object' || Array.isArray(params)) {
@@ -17,20 +17,8 @@ export class Random {
             if (option !== 'seed') throw new TypeError(`Unknown Random option ${String(option)}`);
         }
         const {seed = Random.generateHashSeed()} = params;
-
-        let numericSeed = 0;
-        if (typeof seed === 'string') {
-            for (let i = 0; i < seed.length; i++) {
-                const char = seed.charCodeAt(i);
-                numericSeed = (numericSeed << 5) - numericSeed + char;
-            }
-        } else if (typeof seed === 'number') {
-            numericSeed = seed;
-        } else {
-            throw new TypeError('Random seed must be a string or number');
-        }
-
-        this.prng = new SFC32(numericSeed);
+        if (typeof seed !== 'string' && !Number.isFinite(seed)) throw new TypeError('Random seed must be a string or a finite number');
+        this.prng = new Xoshiro128StarStar(seed);
     }
 
     // Return a random number
@@ -50,12 +38,12 @@ export class Random {
 
     // Returns a number in [0, 1)
     dec(): number {
-        return this.prng.nextNumber();
+        return this.prng.next() / 0x100000000;
     }
 
     // Returns a number in [0, 1]
     inc(): number {
-        return this.prng.nextNumberInclusive();
+        return this.prng.next() / 0xffffffff;
     }
 
     // Returns a number in range [a, b)
