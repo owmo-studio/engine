@@ -51,6 +51,8 @@ engine.export = async () => {
 
 For an exact output size, use `fitMode: 'exact'` and `devicePixelRatio: 1`. The drawing buffer then matches the requested width and height in pixels and stays fixed throughout the offline render.
 
+Register entities before `run()` and keep them active through the first tick. Offline, the only `resize()` pass happens before fast-forwarding and the first sample. [Late registration or activation](interactive-rendering.md#late-registration-and-activation) won't recover a missed `resize()` or any simulation steps that have already run.
+
 Initialize `Random` with `engine.state.seed` after initialization so it uses the resolved seed, including a URL override. Keep the seed, render settings, project source, and exact engine version together to reproduce the render. [Seeded output changed in 1.1.0](random.md). See the [configuration reference](configuration.md) for defaults and URL parameters.
 
 Each offline draw adds one sample of the same frame. In the example, samples 1 through 64 each add one mark to the canvas. Each sample gets a new read-only `FrameData` snapshot with the same `frame` and `elapsedTime`, but a different `sample`. To render a sequence of stills, initialize a fresh engine for each frame with the same seed and framerate and a new frame index.
