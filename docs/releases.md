@@ -20,19 +20,18 @@ Use this checklist for major, minor, and patch releases. Run the commands from t
 
 1. **Prepare the release commit.** Update the changelog with the version, date, migration steps, and any changes to seeded output. Set the version in the manifest and lockfile with `npm version <version> --no-git-tag-version`. Review and commit the release files on `main`.
 
-2. **Build and pack once.** Start from a clean checkout of that release commit on `main`. The build runs the tests and generates the bundles and declarations. Write the package to a fresh directory outside the checkout, record its checksum, and inspect its contents.
+2. **Build and pack once.** Start from a clean checkout of that release commit on `main`. `npm pack` runs the tests and rebuilds the bundles and declarations through `prepack`. Keep lifecycle scripts enabled. Only the two JavaScript bundles, their maps and the two declarations ship from `dist/`. Builds preserve tarballs and checksums under `dist/release-*/`.
 
     ```sh
     version=$(node -p "require('./package.json').version")
     tag="v$version"
     archive="owmo-engine-$version.tgz"
-    release_dir=$(mktemp -d)
-
     npm ci
-    npm run build
-    npm pack --pack-destination "$release_dir"
-    (cd "$release_dir" && shasum -a 256 "$archive" > "$archive.sha256")
-    tar -tzf "$release_dir/$archive"
+    mkdir -p dist
+    release_dir=$(mktemp -d "$PWD/dist/release-$version.XXXXXX")
+    npm pack --pack-destination "$release_dir" &&
+      (cd "$release_dir" && shasum -a 256 "$archive" > "$archive.sha256") &&
+      tar -tzf "$release_dir/$archive"
     ```
 
 3. **Test the package.** From a clean consumer project, run `npm install "$release_dir/$archive"` and check CommonJS, ESM, and TypeScript imports. For renderer changes, install the same file in an isolated application and compare the final pixels at a recorded seed, frame, and resolution with the baseline.
@@ -70,4 +69,4 @@ If publication is interrupted after npm accepts the version, resume with the npm
 
 In the engine checkout, run `npm ci` and `npm run build`. From your project directory, run `npm install ../owmo-engine` to use the local checkout. Use `npm run dev` in the engine checkout to rebuild while editing. To try a particular Git commit, build it in a separate checkout or worktree and install from that path.
 
-To test what an npm consumer will receive, run `npm pack` in the built engine checkout and install the resulting tarball in an isolated copy of your project. This also tests the package’s file list and entry points.
+To test what an npm consumer will receive, run `npm pack` after `npm ci` in the engine checkout and install the resulting tarball in an isolated copy of your project. This also tests the package’s file list and entry points.
