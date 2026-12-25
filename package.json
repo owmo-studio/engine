@@ -3,7 +3,12 @@
     "description": "A TypeScript engine for constructing canvas-based render pipelines, offering a framework for rendering realtime or frame based outputs.",
     "version": "1.2.0",
     "files": [
-        "dist",
+        "dist/index.js",
+        "dist/index.js.map",
+        "dist/index.mjs",
+        "dist/index.mjs.map",
+        "dist/index.d.ts",
+        "dist/index.d.mts",
         "src",
         "docs",
         "CHANGELOG.md"
@@ -25,6 +30,7 @@
         "dev": "tsup --watch",
         "dev-test": "jest --watchAll --verbose",
         "build": "jest && tsup --minify",
+        "prepack": "npm run build",
         "test": "jest --verbose"
     },
     "repository": {

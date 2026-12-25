@@ -29,6 +29,7 @@ npm install @owmo/engine
 - `npm run dev` — Rebuild the engine as you edit.
 - `npm test` — Run the unit tests.
 - `npm run build` — Run the tests and build the package.
+- `npm pack` — Test and rebuild from source, then create an installable tarball. See the [release checklist](docs/releases.md#publish-a-release).
 - `node examples/pointer-lab/serve.mjs` — After building, serve the [pointer lab](docs/interactive-rendering.md#testing-pointer-input) on port 4178 on the local network. Pass a different port as an argument.
 
 ## Releases and license
