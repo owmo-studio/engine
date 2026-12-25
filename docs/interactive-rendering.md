@@ -52,13 +52,24 @@ Press **P** while the dot is moving clockwise. On the next tick, the reversal ta
 2. **Update.** `dot.update()` advances the angle using the time since the previous frame. If 16 ms elapsed, it subtracts 0.016 radians. Using `deltaTime` keeps the angular speed at one radian per second across different refresh rates.
 3. **Draw.** In the same frame, `dot.execute()` clears the canvas and draws the dot at the new angle. It uses the current drawing-buffer dimensions to keep the orbit centered after a resize.
 
-Register entities after `init()`. When `run()` starts, Engine calls `start()` once on each active entity. Each tick then follows this order.
+For predictable startup, register entities after `init()` and before `run()`. Keep them active through the first tick so they receive both `start()` and the initial `resize()`. Each tick follows this order.
 
 `queued destruction` → `resize` (first tick or pending resize) → `input` → `fixedUpdate` (zero or more steps) → `update` → `lateUpdate` → `execute` → `finish`
 
 Engine completes each phase for all active entities in registration order before starting the next. For example, a camera in `lateUpdate()` can read a position that another entity set in `update()` that frame. Hooks run synchronously. The [configuration reference](configuration.md) covers canvas sizing and resize timing.
 
 `update`, `lateUpdate` and `execute` receive the same read-only `FrameData` snapshot for a draw. Each draw gets a new snapshot, so you can keep a previous one for comparison. Store changing artwork state on your own objects, not on `FrameData`.
+
+### Late registration and activation
+
+In 1.x, `register()` and changes to `isActive` take effect immediately, not at the next tick. Engine checks each entity as it reaches it in registration order.
+
+For example, if A registers B during `A.update()`, B joins the end of the list and can update and draw that tick without ever receiving `start()` or `resize()`. If A instead enables an existing B, the order matters: B can still run `update()` if it comes after A. If it comes before A, it misses `update()` but can still run `lateUpdate()` and `execute()`.
+
+- **Startup.** `run()` makes one `start()` pass. It skips inactive entities. Setting `isActive` to `true` later neither triggers a missed `start()` nor repeats an earlier one.
+- **Sizing.** Only active entities receive `resize()`. If an entity misses a resize, Engine won't notify it when it resumes. Check the current `resolution` in `FrameData` or `FixedStep` before reusing a cached render target.
+
+If you only want to hide a layer, keep it active and skip drawing in `execute()` so it still receives resizes. [Issue #52](https://github.com/owmo-studio/engine/issues/52) tracks these lifecycle questions for 2.0.
 
 ## Fixed simulation steps
 
