@@ -1,12 +1,14 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 (2026-12-24)
 
+- **Upgrading from 1.2.0.** `Random` produces the same seeded sequences for the same inputs and call order. Realtime canvases now default to `touch-action: none`. To keep browser gestures, set an inline `canvas.style.touchAction` such as `'auto'` before `init()`.
 - **[Automatic pointer tracking](docs/interactive-rendering.md#pointers) ([#8](https://github.com/owmo-studio/engine/issues/8)).** Realtime artworks can read `engine.inputsHandler.pointer` or `.pointers` for mouse, touch and pen input. Bind pointer commands to receive individual event positions even for contacts that begin and end between ticks. Offline renders skip tracking.
 - **Repeated clicks.** Multiple `click` or `dblclick` events between ticks now run their commands once per event, in arrival order with pointer commands.
 - **[Keyboard input](docs/interactive-rendering.md#input) ([#48](https://github.com/owmo-studio/engine/issues/48)).** Presses and releases run in arrival order with pointer and click events, including multiple taps between ticks. Held keys run afterward, once per tick. Unbinding cancels pending commands.
-- **Read-only frame data ([#49](https://github.com/owmo-studio/engine/issues/49)).** Frame hooks share a frozen snapshot per draw. Move any artwork state previously written to `FrameData` onto your own objects.
+- **Breaking change for artworks that write to frame data ([#49](https://github.com/owmo-studio/engine/issues/49)).** Frame hooks share a frozen snapshot per draw. Move any artwork state previously written to `FrameData` onto your own objects. Code that only reads frame data needs no changes.
 - **[Pipeline execution](docs/pipelines.md#execute-and-reset) ([#50](https://github.com/owmo-studio/engine/issues/50), [#51](https://github.com/owmo-studio/engine/issues/51)).** Call `reset()` before retrying a failed pipeline. Nodes with multiple parents now wait until all parents have finished before reading their outputs.
+- **[Release packaging](docs/releases.md#publish-a-release) ([#55](https://github.com/owmo-studio/engine/pull/55)).** `npm pack` tests and rebuilds the package. Builds preserve previous release archives without including them in the new package.
 
 ## 1.2.0 (2026-12-24)
 
