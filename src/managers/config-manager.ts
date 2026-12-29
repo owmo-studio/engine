@@ -21,6 +21,7 @@ export class ConfigManager implements Configuration {
     canvasPadding: number;
 
     renderMethod: RenderMethod;
+    runWhenHidden: boolean;
 
     frame: number;
     samples: number;
@@ -59,6 +60,7 @@ export class ConfigManager implements Configuration {
         this.canvasPadding = params.canvasPadding ?? 0;
 
         this.renderMethod = params.renderMethod ?? 'realtime';
+        this.runWhenHidden = params.runWhenHidden ?? false;
 
         this.frame = params.frame ?? 0;
         this.samples = params.samples ?? 1;

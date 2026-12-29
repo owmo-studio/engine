@@ -15,6 +15,7 @@ const configOptions = new Set<PropertyKey>([
     'devicePixelRatio',
     'canvasPadding',
     'renderMethod',
+    'runWhenHidden',
     'frame',
     'samples',
     'framerate',
@@ -66,7 +67,7 @@ export function validateConfig(config: Configuration, source: 'artwork' | 'URL')
     if (canvasPadding !== undefined && (!Number.isFinite(canvasPadding) || canvasPadding < 0 || canvasPadding > 0.5)) {
         invalid('canvasPadding', 'a finite number between 0 and 0.5 inclusive');
     }
-    for (const option of ['canToggleFullscreen', 'keepCanvasOnDestroy'] as const) {
+    for (const option of ['canToggleFullscreen', 'keepCanvasOnDestroy', 'runWhenHidden'] as const) {
         const value = config[option];
         if (value !== undefined && typeof value !== 'boolean') invalid(option, 'true or false');
     }

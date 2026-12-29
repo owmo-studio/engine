@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1 (2026-12-29)
+
+- **[Running in a hidden tab](docs/configuration.md#running-in-a-hidden-tab) ([#58](https://github.com/owmo-studio/engine/issues/58)).** Set `runWhenHidden: true` to keep a realtime or offline run going while its tab is hidden. It is off by default, so existing artworks still stop.
+
 ## 1.3.0 (2026-12-24)
 
 - **Upgrading from 1.2.0.** `Random` produces the same seeded sequences for the same inputs and call order. Realtime canvases now default to `touch-action: none`. To keep browser gestures, set an inline `canvas.style.touchAction` such as `'auto'` before `init()`.
