@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.1 (2026-12-29)
 
 - **[Running in a hidden tab](docs/configuration.md#running-in-a-hidden-tab) ([#58](https://github.com/owmo-studio/engine/issues/58)).** Set `runWhenHidden: true` to keep a realtime or offline run going while its tab is hidden. It is off by default, so existing artworks still stop.
 
