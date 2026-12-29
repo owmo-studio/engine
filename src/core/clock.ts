@@ -7,8 +7,8 @@ export class Clock {
     #delta: number = 0;
     #elapsed: number = 0;
 
-    constructor() {
-        if (typeof document !== 'undefined' && document.hidden !== undefined) {
+    constructor({skipHiddenTime = true}: {skipHiddenTime?: boolean} = {}) {
+        if (skipHiddenTime && typeof document !== 'undefined' && document.hidden !== undefined) {
             document.addEventListener('visibilitychange', this.handleVisibilityChange, false);
         }
     }

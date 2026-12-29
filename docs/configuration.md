@@ -26,6 +26,20 @@ Your application can read `imageKey` with `new URLSearchParams(location.search).
 | `framerate`    | `30`                                     | A finite positive number in frames per second, including fractional rates. For a nonzero offline frame, elapsed time in milliseconds is `(1000 / framerate) * frame`. Initialization rejects a non-finite result.                                                                                     |
 | `samples`      | `1`                                      | A positive safe integer giving the number of ticks for one offline frame. Pass `Infinity` in `init()` if your application calls `finishAndExport()` to complete the render. Omit the URL override to preserve that setting. `JSON.stringify` serializes `Infinity` as `null`, which fails validation. |
 
+### Running in a hidden tab
+
+By default, a run stops while its tab is hidden behind another tab or its window is minimized, and continues when the tab is shown again. Set `runWhenHidden: true` for work that should carry on, such as a long offline render or an application that processes data. The setting is a boolean, defaults to `false` and applies to both render modes. A visible tab behaves the same with or without it.
+
+| While hidden    | `runWhenHidden: false` | `runWhenHidden: true`                                                                                                                            |
+| --------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Realtime ticks  | Stopped                | Up to 60 per second, whatever the display's refresh rate                                                                                         |
+| Realtime clock  | Skips the hidden time  | Keeps counting. `deltaTime` is the time since the previous tick, and [fixed steps](interactive-rendering.md#fixed-simulation-steps) keep running |
+| Offline renders | Stopped                | Samples and fast-forward batches follow each other without waiting for the display, then the render exports                                      |
+
+- **GPU work.** The browser no longer paces hidden ticks. An application that sends heavy work to the GPU must check that earlier work has finished before sending more.
+- **Content Security Policy.** Hidden realtime ticks are timed by a small worker created from a `blob:` URL. If the page's policy blocks it, Engine uses the page's own timers, which browsers can slow to one tick per second or less.
+- **Browser limits.** The browser can still suspend or discard a hidden tab. For example, Chrome [can freeze a CPU-intensive tab](https://developer.chrome.com/blog/freezing-on-energy-saver) after five minutes when Energy Saver is active. After a suspension, the next realtime `deltaTime` includes the suspended time. For very long renders, use a headless browser.
+
 ### Fixed simulation settings
 
 These settings apply to entities with a [`fixedUpdate` hook](interactive-rendering.md#fixed-simulation-steps). They do not change the display refresh rate or the offline frame rate.

@@ -56,6 +56,7 @@ export interface Configuration {
     canvasPadding?: number;
 
     renderMethod?: RenderMethod;
+    runWhenHidden?: boolean;
 
     frame?: number;
     samples?: number;

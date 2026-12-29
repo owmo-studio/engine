@@ -5,6 +5,7 @@ import {EntityManager} from '../managers/entity-manager';
 import {applyCanvasSize} from './canvas';
 import {Clock} from './clock';
 import {FixedClock} from './fixed-clock';
+import {TickScheduler} from './tick-scheduler';
 import {releaseRenderStylesheet, retainRenderStylesheet, toggleDocumentFullscreen} from './document';
 import {DEFAULT_PAGE_CSS} from '../constants';
 import {createEngineState} from './engine.state';
@@ -48,13 +49,13 @@ class Engine {
     private readonly calculateFPS = createFPSCalculator();
     private clock!: Clock;
     private fixedClock!: FixedClock;
+    private tickScheduler?: TickScheduler;
     private fastForwardTarget = 0;
     private runStartedAt = 0;
     private drawCount = 0;
 
     private phase: EnginePhase = 'new';
     private requestedOutcome?: 'done' | 'cancelled';
-    private frameRequestId?: number;
     private hasCompletedFrame = false;
     private needsResize = false;
     private style?: HTMLStyleElement;
@@ -77,8 +78,8 @@ class Engine {
     private setup(params: Configuration) {
         const config = Object.freeze(new ConfigManager(params));
 
-        const {renderMethod, framerate, frame} = config;
-        this.clock = new Clock();
+        const {renderMethod, framerate, frame, runWhenHidden} = config;
+        this.clock = new Clock({skipHiddenTime: !runWhenHidden});
         this.fixedClock = new FixedClock(config.fixedRate);
         if (renderMethod === 'offline') {
             const elapsedTime = frame === 0 ? 0 : (1000 / framerate) * frame;
@@ -100,6 +101,8 @@ class Engine {
             }, config.debounceResizeMs);
             window.addEventListener('resize', this.handleResize);
         }
+
+        this.tickScheduler = new TickScheduler({onTick: this.tick, renderMethod, runWhenHidden});
 
         this.#canvas = config.canvas;
         const resolution = applyCanvasSize(this.#canvas, config);
@@ -158,13 +161,12 @@ class Engine {
             void this.exportFrame();
         } else {
             this.phase = 'waiting';
-            this.frameRequestId = window.requestAnimationFrame(this.tick);
+            this.tickScheduler!.request();
         }
     }
 
     private tick = () => {
         if (this.phase !== 'waiting') return;
-        this.frameRequestId = undefined;
         this.phase = 'drawing';
         try {
             if (this.fastForwardTarget === 0) this.beginFrame();
@@ -188,17 +190,10 @@ class Engine {
         }
     }
 
-    private cancelFrame() {
-        if (this.frameRequestId !== undefined) {
-            window.cancelAnimationFrame(this.frameRequestId);
-            this.frameRequestId = undefined;
-        }
-    }
-
     private async exportFrame() {
         this.phase = 'exporting';
         try {
-            this.cancelFrame();
+            this.tickScheduler!.cancel();
             const exportHook = this.export;
             await exportHook.call(this);
             this.reporter?.onExportComplete?.({durationMs: Clock.now() - this.runStartedAt, exported: exportHook !== defaultExport});
@@ -259,7 +254,7 @@ class Engine {
     }
 
     private fixedUpdate() {
-        if (document.hidden || !this.entityManager.hasFixedUpdate()) return;
+        if ((document.hidden && !this.#config.runWhenHidden) || !this.entityManager.hasFixedUpdate()) return;
 
         const steps = this.fixedClock.realtimeSteps(this.clock.delta, this.#config.maxFixedSteps);
         for (let i = 0; i < steps && this.canProcess(); i++) {
@@ -289,7 +284,7 @@ class Engine {
         this.runCompletion = undefined;
 
         const cleanupSteps = [
-            () => this.cancelFrame(),
+            () => this.tickScheduler?.destroy(),
             () => this.handleResize?.cancel(),
             () => {
                 if (this.handleResize) window.removeEventListener('resize', this.handleResize);
